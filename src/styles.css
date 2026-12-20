@@ -593,6 +593,11 @@ a.server-row:focus-visible {
   border-bottom: 1px solid var(--line);
 }
 
+/* 누르는 영역을 줄 높이만큼 */
+.status-list .switch {
+  min-height: 44px;
+}
+
 .status-link {
   display: inline-flex;
   align-items: center;

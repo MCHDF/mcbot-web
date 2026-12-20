@@ -41,17 +41,20 @@ export function Switch(props: {
   onChange: (checked: boolean) => void;
   label: string;
   disabled?: boolean;
+  /** 저장하는 동안처럼 잠깐 못 누르게 할 때. disabled와 달리 키보드 포커스를 잃지 않는다. */
+  busy?: boolean;
   /** 화면에 글자를 따로 적었을 때는 스위치 옆 글자를 숨김 */
   hideLabel?: boolean;
 }) {
   return (
-    <label className={"switch" + (props.disabled ? " disabled" : "")}>
+    <label className={"switch" + (props.disabled || props.busy ? " disabled" : "")}>
       <input
         type="checkbox"
         role="switch"
         checked={props.checked}
         disabled={props.disabled}
-        onChange={(event) => props.onChange(event.target.checked)}
+        aria-disabled={props.busy || undefined}
+        onChange={(event) => !props.busy && props.onChange(event.target.checked)}
       />
       <span className="switch-track" aria-hidden="true" />
       <span className={props.hideLabel ? "visually-hidden" : "switch-label"}>{props.label}</span>
