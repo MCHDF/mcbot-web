@@ -151,7 +151,9 @@ bot.put("/api/guilds/:id/count-channel", (req, res) => {
     res.status(422).json({ error: "invalid_settings", message: "설정을 저장할 수 없어요.", problems: [`봇에게 ${target.name} 채널의 채널 관리하기 권한이 없어서 채널 이름을 바꿀 수 없어요.`] });
     return;
   }
-  settings.countChannel = { ...settings.countChannel, channelId, title: title?.trim() || "멤버 수 :" };
+  // 봇처럼, 끌 때는 쓰던 제목을 기억해 둔다.
+  const nextTitle = channelId === null ? settings.countChannel.title : title?.trim() || "멤버 수 :";
+  settings.countChannel = { ...settings.countChannel, channelId, title: nextTitle };
   res.json(settings);
 });
 bot.put("/api/guilds/:id/info-others", (req, res) => {
