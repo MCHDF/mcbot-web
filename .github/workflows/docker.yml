@@ -1,0 +1,48 @@
+# main 에 push 되면 테스트 후 이미지를 빌드해 GitHub Container Registry 에 올린다.
+#   ghcr.io/mchdf/mcbot-web:latest      가장 최근 main
+#   ghcr.io/mchdf/mcbot-web:sha-<커밋>  특정 커밋 (되돌릴 때 사용)
+name: Docker
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: docker
+  cancel-in-progress: false
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 테스트
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/mchdf/mcbot-web:latest
+            ghcr.io/mchdf/mcbot-web:sha-${{ github.sha }}

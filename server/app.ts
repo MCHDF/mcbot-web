@@ -50,6 +50,11 @@ export function createApp(config: Config) {
     next();
   });
 
+  /** 컨테이너 상태 확인용. 웹 서버가 떠 있는지만 본다 (봇 연결 여부와 무관) */
+  app.get("/healthz", (_req, res) => {
+    res.type("text/plain").send("ok");
+  });
+
   // ------------------------------------------------------------------ 세션
 
   const readSession = (req: Request): Session | null => {

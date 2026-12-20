@@ -65,6 +65,45 @@ server {
 }
 ```
 
+## Docker (Portainer)
+
+`main` 에 push 되면 GitHub Actions(`.github/workflows/docker.yml`)가 테스트 후 이미지를 올립니다.
+
+- `ghcr.io/mchdf/mcbot-web:latest` — 가장 최근 `main`
+- `ghcr.io/mchdf/mcbot-web:sha-<커밋>` — 특정 커밋 (되돌릴 때)
+
+이미지는 설정을 환경 변수로만 받습니다 (`.env.example` 의 항목과 같음). 컨테이너는 8080 포트로 열리고,
+상태 확인 주소는 `/healthz` 입니다.
+
+Portainer → Stacks → Add stack → **Web editor** 에 붙여 넣을 예시:
+
+```yaml
+services:
+  mcbot-web:
+    image: ghcr.io/mchdf/mcbot-web:latest
+    restart: unless-stopped
+    environment:
+      PUBLIC_URL: https://mcbot.mchdf.moe
+      DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID}
+      DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET}
+      SESSION_SECRET: ${SESSION_SECRET}
+      BOT_API_URL: http://mcbot:8090          # 봇 컨테이너 이름. 같은 네트워크에 둘 것
+      BOT_API_TOKEN: ${BOT_API_TOKEN}
+    # 리버스 프록시가 같은 Docker 네트워크에 있으면 ports 는 필요 없음
+    ports:
+      - "127.0.0.1:8080:8080"
+```
+
+- `${...}` 값은 스택 화면 아래의 **Environment variables** 칸에 넣습니다. 비밀 값을 스택 파일에 직접 적지 마세요.
+- 컨테이너 안의 `127.0.0.1` 은 컨테이너 자신입니다. 봇이 다른 컨테이너면 봇 쪽을 `DASHBOARD_API_HOST=0.0.0.0` 으로
+  열고 같은 네트워크의 컨테이너 이름으로 접속하세요. 봇의 8090 포트는 `ports` 로 호스트에 공개하지 않습니다.
+- 봇이 호스트에서 직접 돌면 `network_mode: host` 로 두고 `BOT_API_URL=http://127.0.0.1:8090` 을 그대로 씁니다.
+- 새 버전 반영: 스택에서 **Pull and redeploy** (Re-pull image 켜기).
+- 이미지를 처음 올린 뒤 받아지지 않으면(권한 오류) GitHub → Packages → mcbot-web → Package settings 에서 공개로
+  바꾸거나, Portainer 의 Registries 에 ghcr.io 계정을 등록하세요.
+
+직접 빌드하려면 `docker build -t mcbot-web .`
+
 ## 개발
 
 | 명령 | 설명 |

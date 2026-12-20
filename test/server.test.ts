@@ -265,5 +265,6 @@ test("빌드된 화면은 모든 화면 주소에서 index.html 로 서빙된다
   }
   assert.match((await fetch(url + "/app.js")).headers.get("content-type")!, /javascript/);
   assert.equal((await fetch(url + "/api/nope")).status, 404);
+  assert.equal(await (await fetch(url + "/healthz")).text(), "ok");
   assert.equal((await fetch(url + "/servers", { redirect: "manual" })).headers.get("location"), "/");
 });
