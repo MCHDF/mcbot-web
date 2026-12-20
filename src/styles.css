@@ -585,23 +585,38 @@ a.server-row:focus-visible {
 
 .status-list li {
   display: grid;
-  grid-template-columns: 10px 11rem minmax(0, 1fr) auto;
+  grid-template-columns: auto 11rem minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
-  padding: 12px 4px;
+  min-height: 56px;
+  padding: 6px 4px;
   border-bottom: 1px solid var(--line);
 }
 
-.status-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  border: 2px solid #9fb0ad;
+/* 누르는 영역을 줄 높이만큼 */
+.status-list .switch {
+  min-height: 44px;
 }
 
-.status-dot.on {
-  border-color: var(--brand-ink);
-  background: var(--brand-ink);
+.status-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+  font-size: 0.9375rem;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.status-link:hover {
+  text-decoration: underline;
+}
+
+.notice-problems {
+  margin-top: 4px;
+  padding-left: 18px;
+  list-style: disc;
+  font-size: 0.875rem;
 }
 
 .status-name {
@@ -1076,7 +1091,7 @@ a.server-row:focus-visible {
   }
 
   .status-list li {
-    grid-template-columns: 10px minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
   }
 
   .status-value {

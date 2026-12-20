@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+import { useLocation } from "react-router-dom";
 import { ChannelSelect } from "../../components/ChannelSelect";
 import { Switch } from "../../components/Chrome";
 import { SaveBar } from "../../components/SaveBar";
@@ -23,6 +25,22 @@ export function CountChannelSection({ detail, onSaved, onUnauthorized }: Section
     onUnauthorized,
   });
   const { draft } = form;
+  // 개요에서 스위치를 켜서 넘어왔으면, 채널만 고르면 되도록 켠 상태로 시작하고 채널 선택으로 포커스를 옮긴다.
+  const location = useLocation();
+  const cameToEnable = useRef((location.state as { enable?: boolean } | null)?.enable === true);
+  useEffect(() => {
+    if (!cameToEnable.current) return;
+    if (saved.channelId === null) form.update({ enabled: true, channelId: null, title: saved.title });
+    // 새로 고침이나 뒤로 가기로 다시 켜지지 않도록 방문 기록에서 표시를 지운다.
+    // (navigate로 지우면 서버 정보를 다시 불러오면서 이 화면이 새로 만들어져 켠 상태가 사라진다.)
+    window.history.replaceState({ ...window.history.state, usr: null }, "");
+    // 화면에 들어올 때 한 번만
+  }, []);
+  useEffect(() => {
+    if (!cameToEnable.current || !draft.enabled) return;
+    cameToEnable.current = false;
+    document.getElementById("count-channel")?.focus();
+  }, [draft.enabled]);
   const channel = detail.channels.find((item) => item.id === draft.channelId);
   const title = draft.title.trim() || saved.defaultTitle;
   // 켰는데 채널을 고르지 않았으면 저장할 수 없음
