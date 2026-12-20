@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+import { useLocation } from "react-router-dom";
 import { ChannelSelect } from "../../components/ChannelSelect";
 import { Switch } from "../../components/Chrome";
 import { SaveBar } from "../../components/SaveBar";
@@ -23,6 +25,12 @@ export function CountChannelSection({ detail, onSaved, onUnauthorized }: Section
     onUnauthorized,
   });
   const { draft } = form;
+  // 개요에서 스위치를 켜서 넘어왔으면, 채널만 고르면 되도록 켠 상태로 시작한다.
+  const cameToEnable = (useLocation().state as { enable?: boolean } | null)?.enable === true;
+  useEffect(() => {
+    if (cameToEnable && saved.channelId === null) form.update({ enabled: true, channelId: null, title: saved.title });
+    // 화면에 들어올 때 한 번만
+  }, []);
   const channel = detail.channels.find((item) => item.id === draft.channelId);
   const title = draft.title.trim() || saved.defaultTitle;
   // 켰는데 채널을 고르지 않았으면 저장할 수 없음
