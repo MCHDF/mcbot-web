@@ -10,7 +10,8 @@ interface Draft {
   title: string;
 }
 
-const MAX_TITLE = 90;
+// 봇의 GuildData.MAX_COUNT_CHANNEL_TITLE_LENGTH (DB 컬럼 길이)와 같은 값
+const MAX_TITLE = 50;
 
 export function CountChannelSection({ detail, onSaved, onUnauthorized }: SectionProps) {
   const saved = detail.settings.countChannel;
