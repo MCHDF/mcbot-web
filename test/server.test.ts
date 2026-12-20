@@ -70,7 +70,7 @@ before(async () => {
     ]));
 
   const config: Config = {
-    port: 0,
+    port: 0, host: null,
     publicUrl: "http://web.test",
     discordClientId: "client",
     discordClientSecret: "secret",
@@ -220,7 +220,7 @@ test("로그아웃은 CSRF 헤더가 필요하고 쿠키를 지운다", async ()
 
 test("봇에 연결하지 못하면 502로 알린다", async () => {
   const down = createApp({
-    port: 0, publicUrl: "http://web.test", discordClientId: "c", discordClientSecret: "s",
+    port: 0, host: null, publicUrl: "http://web.test", discordClientId: "c", discordClientSecret: "s",
     discordApiUrl: "http://127.0.0.1:1", discordAuthorizeUrl: "https://discord.test/authorize",
     sessionSecret: "s".repeat(40), botApiUrl: "http://127.0.0.1:1", botApiToken: BOT_TOKEN, supportUrl: null, clientDir: null,
   });
@@ -241,6 +241,8 @@ test("설정값을 확인한다", () => {
   assert.equal(config.publicUrl, "https://mcbot.example");
   assert.equal(config.botApiUrl, "http://127.0.0.1:8090");
   assert.equal(config.port, 8080);
+  assert.equal(config.host, null);
+  assert.equal(loadConfig({ ...env, HOST: "127.0.0.1" }, null).host, "127.0.0.1");
   assert.throws(() => loadConfig({ ...env, SESSION_SECRET: "short" }, null), /32자/);
   assert.throws(() => loadConfig({ ...env, DISCORD_CLIENT_SECRET: "" }, null), /DISCORD_CLIENT_SECRET/);
   assert.throws(() => loadConfig({ ...env, PUBLIC_URL: "mcbot.example" }, null), /PUBLIC_URL/);
@@ -254,7 +256,7 @@ test("빌드된 화면은 모든 화면 주소에서 index.html 로 서빙된다
   writeFileSync(join(clientDir, "index.html"), "<!doctype html><title>MCBOT</title>");
   writeFileSync(join(clientDir, "app.js"), "console.log(1)");
   const url = await listen(createApp({
-    port: 0, publicUrl: "http://web.test", discordClientId: "c", discordClientSecret: "s",
+    port: 0, host: null, publicUrl: "http://web.test", discordClientId: "c", discordClientSecret: "s",
     discordApiUrl: "http://127.0.0.1:1", discordAuthorizeUrl: "https://discord.test/authorize",
     sessionSecret: "s".repeat(40), botApiUrl: "http://127.0.0.1:1", botApiToken: BOT_TOKEN, supportUrl: null, clientDir,
   }));

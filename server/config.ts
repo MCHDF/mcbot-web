@@ -1,5 +1,7 @@
 export interface Config {
   port: number;
+  /** 웹 서버가 열릴 주소. null이면 모든 주소 */
+  host: string | null;
   /** 사용자가 접속하는 주소 (끝에 / 없음) */
   publicUrl: string;
   discordClientId: string;
@@ -26,6 +28,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, clientDir: string | null): Co
 
   const config: Config = {
     port: Number(env.PORT ?? 8080),
+    host: env.HOST?.trim() || null,
     publicUrl: required("PUBLIC_URL").replace(/\/+$/, ""),
     discordClientId: required("DISCORD_CLIENT_ID"),
     discordClientSecret: required("DISCORD_CLIENT_SECRET"),

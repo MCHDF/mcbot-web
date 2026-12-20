@@ -182,7 +182,7 @@ discord.listen(8091);
 // ------------------------------------------------------------------ 진짜 웹 서버
 
 createApp({
-  port: 8080,
+  port: 8080, host: null,
   publicUrl: WEB,
   discordClientId: "0",
   discordClientSecret: "mock",

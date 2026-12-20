@@ -16,8 +16,12 @@ try {
   process.exit(1);
 }
 
-createApp(config).listen(config.port, () => {
-  console.log(`MCBOT 관리 홈페이지: ${config.publicUrl} (포트 ${config.port})`);
+const onListening = () => {
+  console.log(`MCBOT 관리 홈페이지: ${config.publicUrl} (${config.host ?? "모든 주소"}:${config.port})`);
   console.log(`Discord Redirects 에 등록할 주소: ${config.publicUrl}/auth/callback`);
   if (!clientDir) console.log("빌드된 화면이 없어 API만 제공합니다. (개발 중에는 npm run dev)");
-});
+};
+
+const app = createApp(config);
+if (config.host) app.listen(config.port, config.host, onListening);
+else app.listen(config.port, onListening);

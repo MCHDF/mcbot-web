@@ -75,7 +75,36 @@ server {
 이미지는 설정을 환경 변수로만 받습니다 (`.env.example` 의 항목과 같음). 컨테이너는 8080 포트로 열리고,
 상태 확인 주소는 `/healthz` 입니다.
 
-Portainer → Stacks → Add stack → **Web editor** 에 붙여 넣을 예시:
+Portainer → Stacks → Add stack → **Web editor** 에 붙여 넣을 예시입니다.
+
+**봇이 호스트에서 직접(jar) 도는 경우** — 호스트 네트워크를 써서 봇의 `127.0.0.1:8090` 에 그대로 접속합니다.
+봇 `.env` 는 `DASHBOARD_API_HOST` 를 건드리지 않습니다(기본값 127.0.0.1).
+
+```yaml
+services:
+  mcbot-web:
+    image: ghcr.io/mchdf/mcbot-web:latest
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      PORT: 8080
+      HOST: 127.0.0.1                         # 리버스 프록시가 컨테이너면 이 줄을 지울 것 (아래 설명)
+      PUBLIC_URL: https://mcbot.mchdf.moe
+      DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID}
+      DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET}
+      SESSION_SECRET: ${SESSION_SECRET}
+      BOT_API_URL: http://127.0.0.1:8090
+      BOT_API_TOKEN: ${BOT_API_TOKEN}
+```
+
+- 호스트 네트워크에서는 `ports` 를 쓰지 않고, 컨테이너가 호스트의 8080 포트를 직접 엽니다.
+- 리버스 프록시가 호스트에서 돌면 `HOST: 127.0.0.1` 로 두고 `http://127.0.0.1:8080` 으로 넘기세요.
+- 리버스 프록시가 컨테이너(Nginx Proxy Manager 등)면 `HOST` 줄을 지우고 프록시 대상에 호스트 주소
+  (`host.docker.internal` 또는 Docker 브리지 게이트웨이, 보통 `172.17.0.1`)와 8080 을 넣으세요. 이때 8080 포트는
+  방화벽으로 외부에서 막아 두세요.
+
+**봇도 컨테이너인 경우** — 같은 Docker 네트워크에 두고 컨테이너 이름으로 접속합니다.
+봇 쪽은 `DASHBOARD_API_HOST=0.0.0.0` 으로 열되, 8090 포트를 `ports` 로 호스트에 공개하지 않습니다.
 
 ```yaml
 services:
@@ -87,17 +116,13 @@ services:
       DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID}
       DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET}
       SESSION_SECRET: ${SESSION_SECRET}
-      BOT_API_URL: http://mcbot:8090          # 봇 컨테이너 이름. 같은 네트워크에 둘 것
+      BOT_API_URL: http://mcbot:8090          # 봇 컨테이너 이름
       BOT_API_TOKEN: ${BOT_API_TOKEN}
-    # 리버스 프록시가 같은 Docker 네트워크에 있으면 ports 는 필요 없음
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8080:8080"                 # 리버스 프록시가 같은 네트워크에 있으면 필요 없음
 ```
 
 - `${...}` 값은 스택 화면 아래의 **Environment variables** 칸에 넣습니다. 비밀 값을 스택 파일에 직접 적지 마세요.
-- 컨테이너 안의 `127.0.0.1` 은 컨테이너 자신입니다. 봇이 다른 컨테이너면 봇 쪽을 `DASHBOARD_API_HOST=0.0.0.0` 으로
-  열고 같은 네트워크의 컨테이너 이름으로 접속하세요. 봇의 8090 포트는 `ports` 로 호스트에 공개하지 않습니다.
-- 봇이 호스트에서 직접 돌면 `network_mode: host` 로 두고 `BOT_API_URL=http://127.0.0.1:8090` 을 그대로 씁니다.
 - 새 버전 반영: 스택에서 **Pull and redeploy** (Re-pull image 켜기).
 - 이미지를 처음 올린 뒤 받아지지 않으면(권한 오류) GitHub → Packages → mcbot-web → Package settings 에서 공개로
   바꾸거나, Portainer 의 Registries 에 ghcr.io 계정을 등록하세요.
