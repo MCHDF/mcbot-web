@@ -100,6 +100,37 @@ export interface GuildDetail {
   logCategories: LogCategoryDef[];
 }
 
+/** 고른 XP 카드 모양 */
+export interface CardChoice {
+  /** CardThemeDef.key */
+  theme: string;
+  /** 테마의 accents 중 몇 번째 색인지 */
+  accent: number;
+  /** 프로필 배너를 배경으로 쓸지 (usesBanner 테마에서만 의미가 있음) */
+  banner: boolean;
+}
+
+export interface CardThemeDef {
+  key: string;
+  label: string;
+  description: string;
+  usesBanner: boolean;
+  /** 고를 수 있는 강조 색 (#RRGGBB). 첫 번째가 기본 */
+  accents: string[];
+}
+
+export interface CardDetail {
+  profile: {
+    name: string;
+    level: number;
+    xp: number;
+    requiredXp: number;
+    rank: number;
+  };
+  card: CardChoice;
+  themes: CardThemeDef[];
+}
+
 export interface ApiErrorBody {
   error: string;
   message: string;

@@ -6,6 +6,15 @@ export interface BotResponse {
   body: unknown;
 }
 
+/** 봇이 그려 준 이미지 (XP 카드 미리보기). 실패하면 다른 응답처럼 JSON 오류가 온다. */
+export interface BotImage {
+  status: 200;
+  png: Buffer;
+}
+
+/** 미리보기 한 장의 최대 크기. 카드는 보통 100KB 안팎 */
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+
 /**
  * 봇(Java)의 내부 API 호출.
  * 설정은 모두 봇이 저장한다. 봇이 메모리에 든 설정을 주기적으로 DB에 덮어쓰기 때문에,
@@ -28,6 +37,41 @@ export class Bot {
 
   updateSetting(guildId: string, setting: string, userId: string, body: unknown): Promise<BotResponse> {
     return this.request("PUT", `/api/guilds/${guildId}/${setting}`, userId, body);
+  }
+
+  /** 로그인한 사용자 자신의 XP 카드 설정 */
+  card(userId: string): Promise<BotResponse> {
+    return this.request("GET", `/api/users/${userId}/card`);
+  }
+
+  updateCard(userId: string, body: unknown): Promise<BotResponse> {
+    return this.request("PUT", `/api/users/${userId}/card`, undefined, body);
+  }
+
+  /** 고른 모양으로 그린 XP 카드. 저장하지는 않는다. */
+  async cardPreview(userId: string, query: URLSearchParams): Promise<BotResponse | BotImage> {
+    const path = `/api/users/${userId}/card/preview`;
+    try {
+      const response = await fetch(`${this.config.botApiUrl}${path}?${query}`, {
+        headers: { Authorization: `Bearer ${this.config.botApiToken}` },
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (response.status === 401) {
+        console.error("봇 API가 토큰을 거부했습니다. BOT_API_TOKEN 과 봇의 DASHBOARD_API_TOKEN 을 확인하세요.");
+        return unavailable();
+      }
+      if (!response.ok) return { status: response.status, body: await response.json() };
+      const png = Buffer.from(await response.arrayBuffer());
+      // 이미지가 아닌 것을 이미지라고 내보내지 않는다. (예전 봇은 이 주소를 모른다 → 위에서 404로 끝남)
+      if (response.headers.get("content-type") !== "image/png" || png.length > MAX_IMAGE_BYTES) {
+        console.error(`봇 API가 카드 이미지가 아닌 응답을 보냈습니다 (GET ${path})`);
+        return unavailable();
+      }
+      return { status: 200, png };
+    } catch (error) {
+      console.error(`봇 API 호출 실패 (GET ${path}):`, error instanceof Error ? error.message : error);
+      return unavailable();
+    }
   }
 
   private async request(method: string, path: string, userId?: string, body?: unknown): Promise<BotResponse> {

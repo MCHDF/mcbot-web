@@ -12,6 +12,8 @@ const STATE_COOKIE = "mcbot_oauth_state";
 const CSRF_HEADER = "x-mcbot-request";
 const SNOWFLAKE = /^[0-9]{1,20}$/;
 const SETTINGS = new Set(["log", "count-channel", "info-others"]);
+/** XP 카드 미리보기는 봇이 그때그때 그리므로, 한 사용자가 1분에 요청할 수 있는 횟수를 둔다. */
+const PREVIEWS_PER_MINUTE = 90;
 /** 소유한 서버 목록을 Discord에 다시 묻지 않는 시간. Discord 요청 제한에 걸리지 않게 함 */
 const GUILD_CACHE_MS = 30_000;
 
@@ -31,6 +33,7 @@ export function createApp(config: Config) {
   const bot = new Bot(config);
   const secure = config.publicUrl.startsWith("https://");
   const guildCache = new Map<string, { at: number; guilds: DiscordGuild[] }>();
+  const previewCounts = new Map<string, { since: number; count: number }>();
 
   app.disable("x-powered-by");
   // 리버스 프록시(nginx 등) 한 단계 뒤에서 동작
@@ -219,6 +222,57 @@ export function createApp(config: Config) {
     res.status(result.status).json(result.body);
   });
 
+  // ---- 개인 설정. 서버 소유자가 아니어도 쓸 수 있고, 항상 로그인한 사용자 자신의 것만 다룬다.
+
+  app.get("/api/me/card", requireSession, async (req, res) => {
+    const { session } = req as AuthedRequest;
+    const result = await bot.card(session.userId);
+    res.status(result.status).json(result.body);
+  });
+
+  app.put("/api/me/card", requireSession, requireCsrfHeader, async (req, res) => {
+    const { session } = req as AuthedRequest;
+    const result = await bot.updateCard(session.userId, req.body ?? {});
+    res.status(result.status).json(result.body);
+  });
+
+  /** 고른 테마 · 색으로 그린 내 XP 카드 (PNG). 화면이 <img> 로 바로 쓴다. */
+  app.get("/api/me/card/preview", requireSession, async (req, res) => {
+    const { session } = req as AuthedRequest;
+    const query = new URLSearchParams();
+    for (const [name, pattern] of [["theme", /^[a-z0-9_-]{1,16}$/], ["accent", /^[0-9]{1,2}$/], ["banner", /^(true|false)$/]] as const) {
+      const value = req.query[name];
+      if (value === undefined) continue;
+      if (typeof value !== "string" || !pattern.test(value)) {
+        res.status(400).json({ error: "bad_request", message: "요청 형식이 잘못됐어요.", problems: [] });
+        return;
+      }
+      query.set(name, value);
+    }
+
+    const now = Date.now();
+    let window = previewCounts.get(session.userId);
+    if (!window || now - window.since >= 60_000) {
+      window = { since: now, count: 0 };
+      previewCounts.set(session.userId, window);
+      if (previewCounts.size > 5000) previewCounts.delete(previewCounts.keys().next().value!);
+    }
+    if (++window.count > PREVIEWS_PER_MINUTE) {
+      res.setHeader("Retry-After", String(Math.ceil((window.since + 60_000 - now) / 1000)));
+      res.status(429).json({ error: "too_many_requests", message: "미리보기를 너무 자주 요청했어요. 잠시 후 다시 시도해 주세요.", problems: [] });
+      return;
+    }
+
+    const result = await bot.cardPreview(session.userId, query);
+    if ("png" in result) {
+      // 같은 모양을 다시 고르면 브라우저가 받아 둔 그림을 쓴다. 로그인한 본인만 보는 그림이므로 private
+      res.setHeader("Cache-Control", "private, max-age=60");
+      res.type("image/png").send(result.png);
+      return;
+    }
+    res.status(result.status).json(result.body);
+  });
+
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "not_found", message: "없는 주소예요.", problems: [] });
   });
@@ -246,6 +300,15 @@ export function createApp(config: Config) {
         res.redirect("/servers");
         return;
       }
+    }
+    next();
+  });
+
+  /** 개인 설정 화면도 로그인해야 볼 수 있다. */
+  app.get(["/me", "/me/*rest"], (req, res, next) => {
+    if (!readSession(req)) {
+      res.redirect("/");
+      return;
     }
     next();
   });

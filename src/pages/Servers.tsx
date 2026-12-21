@@ -62,6 +62,9 @@ export function Servers() {
           <div className="empty">
             <p>소유한 서버가 없어요.</p>
             <p>서버 설정은 소유자만 바꿀 수 있어요. 다른 계정으로 서버를 만들었다면 그 계정으로 로그인해 주세요.</p>
+            <p>
+              서버가 없어도 <Link to="/me/card">내 XP 카드</Link>는 꾸밀 수 있어요.
+            </p>
           </div>
         ) : (
           <>

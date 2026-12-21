@@ -3,14 +3,22 @@
  *   npm run dev:mock  →  http://localhost:5173
  * 가짜 Discord(8091)와 가짜 봇 API(8090)를 띄우고, 진짜 웹 서버(8080)를 거기에 연결한다.
  * '로그인'을 누르면 묻지 않고 가짜 사용자로 로그인된다.
+ *
+ * 포트가 이미 쓰이고 있으면(같은 장비에서 실제 홈페이지 · 봇이 도는 경우) 환경 변수로 바꾼다.
+ *   MOCK_PORT=8180 MOCK_BOT_PORT=8190 MOCK_DISCORD_PORT=8191 npm run dev:mock
  */
+import { existsSync, readFileSync } from "node:fs";
+import { deflateSync } from "node:zlib";
 import express from "express";
 import { createApp } from "../server/app.js";
-import type { Channel, GuildDetail, LogCategoryDef, Settings } from "../src/types.js";
+import type { CardChoice, CardDetail, CardThemeDef, Channel, GuildDetail, LogCategoryDef, Settings } from "../src/types.js";
 
 const USER = { id: "100000000000000001", username: "mchdf", global_name: "MCHDF", avatar: null };
 const BOT_TOKEN = "mock-bot-token-mock-bot-token-mock";
 const WEB = "http://localhost:5173";
+const PORT = Number(process.env.MOCK_PORT ?? 8080);
+const BOT_PORT = Number(process.env.MOCK_BOT_PORT ?? 8090);
+const DISCORD_PORT = Number(process.env.MOCK_DISCORD_PORT ?? 8091);
 
 const logCategories: LogCategoryDef[] = [
   {
@@ -101,6 +109,102 @@ const detail = (): GuildDetail => ({
   channels, settings, logCategories,
 });
 
+// ------------------------------------------------------------------ XP 카드 (개인 설정)
+
+const theme = (key: string, label: string, description: string, light: boolean, ...accents: string[]): CardThemeDef & { light: boolean } =>
+  ({ key, label, description, usesBanner: key === "bold", accents, light });
+
+// 봇의 CardTheme 과 같은 목록
+const cardThemes = [
+  theme("dark", "미니멀 다크", "어두운 바탕에 진행 막대 하나", false, "#8C9BFF", "#5EE6B0", "#FFB86B", "#FF8FB1"),
+  theme("bold", "볼드 블록", "프로필 배너를 흐리게 깔고 큰 레벨 숫자", false, "#D4F53C", "#FFD43B", "#7CF2E0", "#FFB3C7"),
+  theme("mono", "모노 라인", "고정폭 글꼴과 칸 나눔 막대", true, "#161616", "#2F5BEA", "#E4572E", "#1F8A5B"),
+  theme("ring", "링 프로그레스", "프로필 사진을 감싸는 원형 진행도", false, "#4FD1C5", "#8C9BFF", "#FFC857", "#FF7A90"),
+  theme("hero", "랭크 히어로", "순위를 가장 크게", true, "#5B3DF5", "#C2361A", "#0B7A5C", "#1F4FD1"),
+  theme("gauge", "풀 게이지", "카드 전체가 진행 막대", false, "#FFB86B", "#8C9BFF", "#5EE6B0", "#FF8FB1"),
+  theme("scene", "일러스트 등반", "밤 산길을 따라 정상까지", false, "#FFB86B", "#7BE0A4", "#FF9EB5", "#8CC8FF"),
+  theme("weekly", "주간 활동", "최근 7일 동안 얻은 XP 그래프", false, "#7BE0A4", "#FFC857", "#8CC8FF", "#FF9EB5"),
+  theme("track", "마일스톤 트랙", "밝은 바탕에 눈금 있는 트랙", true, "#2F5BEA", "#C2361A", "#0B7A5C", "#7A3FD1"),
+  theme("boarding", "보딩 패스", "다음 레벨로 가는 탑승권", true, "#1F4FD1", "#C2361A", "#0B7A5C", "#5B3DF5"),
+];
+
+let card: CardChoice = { theme: "dark", accent: 0, banner: true };
+const cardDetail = (): CardDetail => ({
+  profile: { name: USER.global_name, level: 24, xp: 4460, requiredXp: 7200, rank: 3 },
+  card,
+  themes: cardThemes.map(({ light: _light, ...rest }) => rest),
+});
+
+const CRC = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+function pngChunk(type: string, data: Buffer): Buffer {
+  const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+  let crc = 0xffffffff;
+  for (const byte of body) crc = CRC[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+  const out = Buffer.alloc(body.length + 8);
+  out.writeUInt32BE(data.length, 0);
+  body.copy(out, 4);
+  out.writeUInt32BE((crc ^ 0xffffffff) >>> 0, body.length + 4);
+  return out;
+}
+
+/**
+ * 카드 미리보기. 봇(Java)의 렌더러로 예시 프로필을 미리 그려 둔 그림(dev/cards)을 내려 준다.
+ * 파일 이름: <테마>-<색 번호>.png, 배경을 고르는 테마는 <테마>-<색 번호>-banner.png · -solid.png
+ * 봇에 테마가 새로 생겨 그림이 아직 없으면 단순한 카드를 대신 그린다.
+ */
+function mockCardPng(choice: CardChoice): Buffer {
+  const def = cardThemes.find((item) => item.key === choice.theme)!;
+  const name = `${def.key}-${choice.accent}${def.usesBanner ? (choice.banner ? "-banner" : "-solid") : ""}.png`;
+  const file = new URL(`./cards/${name}`, import.meta.url);
+  return existsSync(file) ? readFileSync(file) : placeholderCardPng(choice);
+}
+
+/** 같은 크기(934×282)의 단순한 카드: 바탕, 프로필 자리, 강조 색 진행 막대 */
+function placeholderCardPng(choice: CardChoice): Buffer {
+  const W = 934, H = 282, R = 24;
+  const def = cardThemes.find((item) => item.key === choice.theme)!;
+  const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const accent = rgb(def.accents[choice.accent]);
+  const solid = def.usesBanner && !choice.banner;
+  const base = solid ? accent : def.light ? [244, 244, 240] : [24, 26, 32];
+  const ink = solid || def.light ? [22, 22, 22] : [70, 74, 86];
+  const row = W * 4 + 1;
+  const raw = Buffer.alloc(row * H);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      // 둥근 모서리 바깥은 투명
+      const cx = Math.max(R - x, x - (W - 1 - R), 0), cy = Math.max(R - y, y - (H - 1 - R), 0);
+      const inside = cx * cx + cy * cy <= R * R;
+      let color = base;
+      if (def.usesBanner && choice.banner) color = [40 + (x * 90) / W, 30 + (y * 60) / H, 90 + (x * 80) / W]; // 배너 대신 그라데이션
+      if ((x - 141) ** 2 + (y - 141) ** 2 <= 84 ** 2) color = ink; // 프로필 사진 자리
+      if (x >= 270 && x < 880 && y >= 96 && y < 120) color = ink; // 이름 자리
+      if (x >= 270 && x < 880 && y >= 180 && y < 204) color = x < 270 + 610 * 0.62 ? (solid ? [255, 255, 255] : accent) : ink; // 진행 막대
+      const at = y * row + 1 + x * 4;
+      raw[at] = color[0]; raw[at + 1] = color[1]; raw[at + 2] = color[2]; raw[at + 3] = inside ? 255 : 0;
+    }
+  }
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(W, 0); header.writeUInt32BE(H, 4);
+  header[8] = 8; header[9] = 6; // 8비트 RGBA
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk("IHDR", header), pngChunk("IDAT", deflateSync(raw)), pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+/** 봇처럼 고른 값을 확인한다. 잘못됐으면 null */
+function readChoice(themeKey: unknown, accent: unknown, banner: unknown): CardChoice | null {
+  const def = cardThemes.find((item) => item.key === (themeKey ?? card.theme));
+  const index = accent === undefined ? (def?.key === card.theme ? card.accent : 0) : Number(accent);
+  if (!def || !Number.isInteger(index) || index < 0 || index >= def.accents.length) return null;
+  return { theme: def.key, accent: index, banner: banner === undefined ? card.banner : banner === true || banner === "true" };
+}
+
 // ------------------------------------------------------------------ 가짜 봇 API
 
 const bot = express();
@@ -117,6 +221,26 @@ bot.get("/api/meta", (_req, res) => {
 });
 bot.get("/api/users/:id/guilds", (req, res) => {
   res.json(req.params.id === USER.id ? [{ id: GUILD_ID, name: "카운터온라인", iconUrl: null, memberCount: 1284 }] : []);
+});
+bot.get("/api/users/:id/card", (_req, res) => res.json(cardDetail()));
+bot.put("/api/users/:id/card", (req, res) => {
+  const body = req.body as Partial<CardChoice>;
+  const choice = readChoice(body.theme, body.accent, body.banner);
+  if (!choice) {
+    res.status(422).json({ error: "invalid_settings", message: "설정을 저장할 수 없어요.", problems: ["없는 카드 테마이거나 이 테마에 없는 강조 색이에요."] });
+    return;
+  }
+  // 봇처럼, 배경 선택이 없는 테마를 저장할 때는 저장된 배경 값을 건드리지 않는다.
+  card = cardThemes.find((item) => item.key === choice.theme)!.usesBanner ? choice : { ...choice, banner: card.banner };
+  res.json(cardDetail());
+});
+bot.get("/api/users/:id/card/preview", (req, res) => {
+  const choice = readChoice(req.query.theme, req.query.accent, req.query.banner);
+  if (!choice) {
+    res.status(422).json({ error: "invalid_settings", message: "설정을 저장할 수 없어요.", problems: ["없는 카드 테마이거나 이 테마에 없는 강조 색이에요."] });
+    return;
+  }
+  res.type("image/png").send(mockCardPng(choice));
 });
 bot.use("/api/guilds/:id", (req, res, next) => {
   if (req.params.id !== GUILD_ID) {
@@ -160,15 +284,12 @@ bot.put("/api/guilds/:id/info-others", (req, res) => {
   settings.infoOthers = Boolean((req.body as { allowed: boolean }).allowed);
   res.json(settings);
 });
-bot.listen(8090);
+bot.listen(BOT_PORT, "127.0.0.1");
 
 // ------------------------------------------------------------------ 가짜 Discord
 
 const discord = express();
 discord.use(express.urlencoded({ extended: false }));
-discord.get("/authorize", (req, res) => {
-  res.redirect(`${req.query.redirect_uri}?code=mock-code&state=${encodeURIComponent(String(req.query.state))}`);
-});
 discord.post("/oauth2/token", (_req, res) => res.json({ access_token: "mock-access", expires_in: 604800, scope: "identify guilds" }));
 discord.post("/oauth2/token/revoke", (_req, res) => res.json({}));
 discord.get("/users/@me", (_req, res) => res.json(USER));
@@ -179,20 +300,34 @@ discord.get("/users/@me/guilds", (_req, res) =>
     { id: "300000000000000003", name: "남의 서버", icon: null, owner: false },
   ]),
 );
-discord.listen(8091);
+discord.listen(DISCORD_PORT, "127.0.0.1");
 
 // ------------------------------------------------------------------ 진짜 웹 서버
 
-createApp({
-  port: 8080, host: null,
+// 가짜 Discord 로그인 화면은 웹 서버와 같은 주소 안에서 처리한다.
+// 브라우저가 다른 포트로 넘어가지 않아야, 원격 접속(VS Code 포트 전달 등)으로 5173 포트만 보일 때도 로그인된다.
+const MOCK_AUTHORIZE = "http://mock-discord.invalid/auth/mock-authorize";
+const web = express();
+web.use((_req, res, next) => {
+  const redirect = res.redirect.bind(res) as (url: string) => void;
+  // 로그인 주소를 상대 주소로 바꿔, 브라우저가 지금 접속한 주소 그대로 이동하게 한다.
+  res.redirect = ((url: string) => redirect(url.replace("http://mock-discord.invalid", ""))) as typeof res.redirect;
+  next();
+});
+web.get("/auth/mock-authorize", (req, res) => {
+  res.redirect(`/auth/callback?code=mock-code&state=${encodeURIComponent(String(req.query.state))}`);
+});
+
+web.use(createApp({
+  port: PORT, host: null,
   publicUrl: WEB,
   discordClientId: "0",
   discordClientSecret: "mock",
-  discordApiUrl: "http://localhost:8091",
-  discordAuthorizeUrl: "http://localhost:8091/authorize",
+  discordApiUrl: `http://localhost:${DISCORD_PORT}`,
+  discordAuthorizeUrl: MOCK_AUTHORIZE,
   sessionSecret: "mock-session-secret-mock-session-secret",
-  botApiUrl: "http://localhost:8090",
+  botApiUrl: `http://localhost:${BOT_PORT}`,
   botApiToken: BOT_TOKEN,
   supportUrl: "https://discord.gg/example",
   clientDir: null,
-}).listen(8080, () => console.log(`가짜 Discord · 가짜 봇으로 실행 중 → ${WEB}`));
+})).listen(PORT, "127.0.0.1", () => console.log(`가짜 Discord · 가짜 봇으로 실행 중 → ${WEB}`));
