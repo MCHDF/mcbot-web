@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link, NavLink } from "react-router-dom";
 import { useSession } from "../App";
 
 /** 로그인한 화면 위쪽의 막대 */
@@ -10,6 +10,12 @@ export function TopBar({ children }: { children?: React.ReactNode }) {
       <Link to={user ? "/servers" : "/"} className="wordmark">
         MCBOT <span>관리</span>
       </Link>
+      {user && (
+        <nav className="topbar-nav" aria-label="주 메뉴">
+          <NavLink to="/servers">서버 관리</NavLink>
+          <NavLink to="/me">내 XP 카드</NavLink>
+        </nav>
+      )}
       <div className="topbar-middle">{children}</div>
       {user && (
         <div className="topbar-user">

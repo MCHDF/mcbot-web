@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { api } from "./api";
 import { Guild } from "./pages/Guild";
 import { Landing } from "./pages/Landing";
+import { Me } from "./pages/Me";
 import { Servers } from "./pages/Servers";
 import type { SessionInfo } from "./types";
 
@@ -65,6 +66,8 @@ export function App() {
         <Route path="/" element={<Landing />} />
         <Route path="/servers" element={guarded(<Servers />)} />
         <Route path="/servers/:guildId/*" element={guarded(<Guild />)} />
+        <Route path="/me/card" element={guarded(<Me />)} />
+        <Route path="/me/*" element={<Navigate to="/me/card" replace />} />
         <Route path="*" element={<Navigate to={session.user ? "/servers" : "/"} replace />} />
       </Routes>
     </SessionContext.Provider>

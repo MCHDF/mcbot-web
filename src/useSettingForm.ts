@@ -9,13 +9,17 @@ import type { Settings } from "./types";
  * @param path   저장할 주소
  * @param saved  봇에 저장돼 있는 값
  * @param toBody 초안을 요청 본문으로 바꾸는 함수
+ * @typeParam R  저장하면 봇이 돌려주는 값. 서버 설정은 Settings
  */
-export function useSettingForm<T>(options: {
+export function useSettingForm<T, R = Settings>(options: {
   path: string;
   saved: T;
   toBody?: (draft: T) => unknown;
-  onSaved: (settings: Settings) => void;
+  /** 봇이 돌려준 저장 결과 */
+  onSaved: (result: R) => void;
   onUnauthorized: (error: ApiError) => void;
+  /** onUnauthorized로 넘길 응답 코드. 그 밖의 오류는 저장 막대에 보여 준다. */
+  turnAwayOn?: number[];
 }) {
   const { saved } = options;
   const [draft, setDraft] = useState<T>(saved);
@@ -45,12 +49,12 @@ export function useSettingForm<T>(options: {
   const save = async () => {
     setState({ kind: "saving" });
     try {
-      const settings = await api.put<Settings>(options.path, options.toBody ? options.toBody(draft) : draft);
-      options.onSaved(settings);
+      const result = await api.put<R>(options.path, options.toBody ? options.toBody(draft) : draft);
+      options.onSaved(result);
       setState({ kind: "saved" });
     } catch (error) {
       const apiError = error instanceof ApiError ? error : new ApiError(0, "unknown", "저장하지 못했어요.", []);
-      if (apiError.status === 401 || apiError.status === 403 || apiError.status === 404) {
+      if ((options.turnAwayOn ?? [401, 403, 404]).includes(apiError.status)) {
         options.onUnauthorized(apiError);
         return;
       }

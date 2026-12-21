@@ -12,6 +12,7 @@ const GUILD = "999";
 
 /** 가짜 봇 API와 가짜 Discord가 받은 요청 */
 const seen: { bot: string[]; putBodies: unknown[] } = { bot: [], putBodies: [] };
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 2, 3]);
 let discordGuildsStatus = 200;
 let web: string;
 const servers: { close(): void }[] = [];
@@ -45,6 +46,27 @@ before(async () => {
       return;
     }
     res.json({ guild: { id: req.params.id } });
+  });
+  bot.get("/api/users/:id/card", (req, res) => res.json({ card: { theme: "dark", accent: 0, banner: true }, owner: req.params.id }));
+  bot.put("/api/users/:id/card", (req, res) => {
+    seen.putBodies.push(req.body);
+    if (req.body.theme === "nope") {
+      res.status(422).json({ error: "invalid_settings", message: "설정을 저장할 수 없어요.", problems: ["없는 카드 테마예요."] });
+      return;
+    }
+    res.json({ card: req.body, owner: req.params.id });
+  });
+  bot.get("/api/users/:id/card/preview", (req, res) => {
+    seen.bot.push(`preview ${new URLSearchParams(req.query as Record<string, string>)}`);
+    if (req.query.theme === "nope") {
+      res.status(422).json({ error: "invalid_settings", message: "설정을 저장할 수 없어요.", problems: ["없는 카드 테마예요."] });
+      return;
+    }
+    if (req.query.theme === "html") {
+      res.type("text/html").send("<script>alert(1)</script>");
+      return;
+    }
+    res.type("image/png").send(PNG);
   });
   bot.put("/api/guilds/:id/:setting", (req, res) => {
     seen.putBodies.push(req.body);
@@ -133,7 +155,9 @@ test("로그인하지 않으면 API와 관리 화면 주소가 막힌다", async
   assert.equal((await get("/api/servers")).status, 401);
   assert.equal((await get(`/api/servers/${GUILD}`)).status, 401);
   assert.equal((await get("/api/servers", "mcbot_session=forged")).status, 401);
-  for (const path of ["/servers", `/servers/${GUILD}`, `/servers/${GUILD}/log`]) {
+  assert.equal((await get("/api/me/card")).status, 401);
+  assert.equal((await get("/api/me/card/preview")).status, 401);
+  for (const path of ["/servers", `/servers/${GUILD}`, `/servers/${GUILD}/log`, "/me", "/me/card"]) {
     const response = await get(path);
     assert.equal(response.status, 302, path);
     assert.equal(response.headers.get("location"), "/", path);
@@ -195,6 +219,66 @@ test("서버 조회와 저장은 로그인한 사용자의 ID로 봇에 전달�
     `GET /api/guilds/${GUILD} user=${OWNER}`,
     `PUT /api/guilds/${GUILD}/info-others user=${OWNER}`,
   ]);
+});
+
+test("XP 카드는 로그인한 사용자 자신의 것만 조회 · 저장된다", async () => {
+  const cookie = await login();
+  seen.bot.length = 0;
+  const card = await get("/api/me/card", cookie);
+  assert.equal(card.status, 200);
+  assert.equal((await card.json()).owner, OWNER);
+  // 개인 설정 화면은 서버 소유 여부와 상관없이 통과 (화면 파일은 이 테스트에서 서빙하지 않으므로 404)
+  assert.equal((await get("/me/card", cookie)).status, 404);
+
+  const put = (headers: Record<string, string>, body: string) =>
+    fetch(web + "/api/me/card", { method: "PUT", headers: { cookie, "content-type": "application/json", ...headers }, body });
+  assert.equal((await put({}, '{"theme":"bold","accent":1}')).status, 403, "CSRF 헤더 없이는 거부");
+  const saved = await put({ "x-mcbot-request": "1" }, '{"theme":"bold","accent":1,"banner":false}');
+  assert.equal(saved.status, 200);
+  assert.deepEqual(await saved.json(), { card: { theme: "bold", accent: 1, banner: false }, owner: OWNER });
+  const invalid = await put({ "x-mcbot-request": "1" }, '{"theme":"nope","accent":0}');
+  assert.equal(invalid.status, 422);
+  assert.deepEqual((await invalid.json()).problems, ["없는 카드 테마예요."]);
+  assert.deepEqual(seen.bot, [
+    `GET /api/users/${OWNER}/card user=-`,
+    `PUT /api/users/${OWNER}/card user=-`,
+    `PUT /api/users/${OWNER}/card user=-`,
+  ]);
+});
+
+test("XP 카드 미리보기는 PNG로만 내보낸다", async () => {
+  const cookie = await login();
+  seen.bot.length = 0;
+  const image = await get("/api/me/card/preview?theme=bold&accent=2&banner=false&user=222", cookie);
+  assert.equal(image.status, 200);
+  assert.equal(image.headers.get("content-type"), "image/png");
+  assert.equal(image.headers.get("cache-control"), "private, max-age=60");
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()), PNG);
+  assert.equal((await get("/api/me/card/preview", cookie)).status, 200, "값이 없으면 저장된 모양");
+  assert.deepEqual(seen.bot.filter((line) => line.startsWith("preview")), ["preview theme=bold&accent=2&banner=false", "preview "]);
+  assert.ok(seen.bot.includes(`GET /api/users/${OWNER}/card/preview user=-`));
+
+  for (const query of ["theme=../../guilds", "theme=bold&theme=dark", "accent=-1", "accent=1e3", "banner=yes"]) {
+    assert.equal((await get(`/api/me/card/preview?${query}`, cookie)).status, 400, query);
+  }
+  const invalid = await get("/api/me/card/preview?theme=nope", cookie);
+  assert.equal(invalid.status, 422);
+  assert.equal((await invalid.json()).error, "invalid_settings");
+  const notImage = await get("/api/me/card/preview?theme=html", cookie);
+  assert.equal(notImage.status, 502);
+  assert.match(notImage.headers.get("content-type")!, /json/);
+});
+
+test("XP 카드 미리보기는 한 사용자가 너무 자주 요청하면 잠시 막는다", async () => {
+  const cookie = "mcbot_session=" + new Sealer("s".repeat(40)).seal({ userId: "333", name: "x", avatarUrl: null, accessToken: "t", expiresAt: Date.now() + 60_000 });
+  const statuses = new Set<number>();
+  for (let i = 0; i < 90; i++) statuses.add((await get("/api/me/card/preview?theme=dark", cookie)).status);
+  assert.deepEqual([...statuses], [200]);
+  const blocked = await get("/api/me/card/preview?theme=dark", cookie);
+  assert.equal(blocked.status, 429);
+  assert.ok(Number(blocked.headers.get("retry-after")) > 0);
+  // 다른 사용자는 영향을 받지 않는다.
+  assert.equal((await get("/api/me/card/preview?theme=dark", await login())).status, 200);
 });
 
 test("Discord 토큰이 더는 안 통하면 로그아웃시킨다", async () => {

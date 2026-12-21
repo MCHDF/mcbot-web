@@ -57,9 +57,14 @@ export function Landing() {
             )}
             <div className="hero-actions">
               {session.user ? (
-                <Link className="button primary large" to="/servers">
-                  내 서버 관리하기
-                </Link>
+                <>
+                  <Link className="button primary large" to="/servers">
+                    내 서버 관리하기
+                  </Link>
+                  <Link className="button on-dark large" to="/me/card">
+                    내 XP 카드 꾸미기
+                  </Link>
+                </>
               ) : (
                 <a className="button primary large" href="/auth/login">
                   Discord로 로그인
@@ -72,7 +77,8 @@ export function Landing() {
               )}
             </div>
             <p className="hero-fine">
-              서버 소유자만 설정을 바꿀 수 있어요. 로그인할 때는 계정 이름과 참여 중인 서버 목록만 확인합니다.
+              서버 설정은 소유자만 바꿀 수 있고, 내 XP 카드는 누구나 꾸밀 수 있어요. 로그인할 때는 계정 이름과 참여 중인 서버
+              목록만 확인합니다.
             </p>
           </div>
 
@@ -129,6 +135,13 @@ export function Landing() {
           <div>
             <dt>/info 공개 범위</dt>
             <dd>멤버가 /info로 다른 멤버의 정보를 볼 수 있게 할지, 자기 정보만 보게 할지 정합니다.</dd>
+          </div>
+          <div>
+            <dt>내 XP 카드</dt>
+            <dd>
+              /xp로 보여 주는 내 카드의 테마와 강조 색을 미리 보면서 고릅니다. 서버 소유자가 아니어도 로그인만 하면 쓸 수
+              있어요.
+            </dd>
           </div>
         </dl>
       </section>
