@@ -17,6 +17,7 @@ export interface Token {
   expiresInSeconds: number;
 }
 
+/** status는 Discord가 돌려준 HTTP 상태. 답을 받지 못했으면 0 */
 export class DiscordError extends Error {
   constructor(public readonly status: number, message: string) {
     super(message);
@@ -114,13 +115,19 @@ export class Discord {
   }
 
   private async get<T>(path: string, accessToken: string): Promise<T> {
-    const response = await fetch(`${this.config.discordApiUrl}${path}`, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!response.ok) {
-      throw new DiscordError(response.status, "Discord에서 정보를 가져오지 못했어요.");
+    try {
+      const response = await fetch(`${this.config.discordApiUrl}${path}`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok) {
+        throw new DiscordError(response.status, "Discord에서 정보를 가져오지 못했어요.");
+      }
+      return (await response.json()) as T;
+    } catch (error) {
+      if (error instanceof DiscordError) throw error;
+      // 연결 실패, 시간 초과, 깨진 응답
+      throw new DiscordError(0, `Discord에 연결하지 못했어요. (${error instanceof Error ? error.message : error})`);
     }
-    return (await response.json()) as T;
   }
 }

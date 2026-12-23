@@ -4,7 +4,9 @@ import { after, before, test } from "node:test";
 import express from "express";
 import { createApp } from "../server/app.js";
 import { loadConfig, type Config } from "../server/config.js";
-import { parseCookies, Sealer } from "../server/session.js";
+import { DiscordError } from "../server/discord.js";
+import { SessionLiveness } from "../server/liveness.js";
+import { parseCookies, Sealer, type Session } from "../server/session.js";
 
 const BOT_TOKEN = "b".repeat(40);
 const OWNER = "111";
@@ -16,6 +18,11 @@ const SHARED = "666";
 const seen: { bot: string[]; putBodies: unknown[] } = { bot: [], putBodies: [] };
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 2, 3]);
 let discordGuildsStatus = 200;
+/** 토큰 확인(/users/@me)에 돌려줄 상태와, 물어본 횟수 */
+let discordUserStatus = 200;
+let discordUserCalls = 0;
+let discordGuildsCalls = 0;
+let config: Config;
 let web: string;
 const servers: { close(): void }[] = [];
 
@@ -98,15 +105,18 @@ before(async () => {
     res.json({ access_token: "access-" + OWNER, expires_in: 604800, scope: "identify guilds" });
   });
   discord.post("/oauth2/token/revoke", (_req, res) => res.json({}));
-  discord.get("/users/@me", (_req, res) => res.json({ id: OWNER, username: "owner", global_name: "소유자", avatar: null }));
+  discord.get("/users/@me", (_req, res) => {
+    discordUserCalls++;
+    res.status(discordUserStatus).json({ id: OWNER, username: "owner", global_name: "소유자", avatar: null });
+  });
   discord.get("/users/@me/guilds", (_req, res) =>
-    res.status(discordGuildsStatus).json([
+    (discordGuildsCalls++, res).status(discordGuildsStatus).json([
       { id: GUILD, name: "내 서버", icon: null, owner: true },
       { id: "888", name: "봇 없는 서버", icon: "abc", owner: true },
       { id: "777", name: "남의 서버", icon: null, owner: false },
     ]));
 
-  const config: Config = {
+  config = {
     port: 0, host: null,
     publicUrl: "http://web.test",
     discordClientId: "client",
@@ -370,7 +380,6 @@ test("XP 카드 미리보기는 한 사용자가 너무 자주 요청하면 잠�
 
 test("Discord 토큰이 더는 안 통하면 로그아웃시킨다", async () => {
   const cookie = await login();
-  await fetch(web + "/auth/logout", { method: "POST", headers: { cookie, "x-mcbot-request": "1" } }); // 캐시 비우기
   discordGuildsStatus = 401;
   try {
     const response = await get("/api/servers", cookie);
@@ -379,6 +388,105 @@ test("Discord 토큰이 더는 안 통하면 로그아웃시킨다", async () =>
   } finally {
     discordGuildsStatus = 200;
   }
+  // 한 번 안 통한 세션은 다른 요청에서도 계속 막힌다.
+  assert.equal((await get("/api/me/card", cookie)).status, 401);
+});
+
+test("로그아웃하면 복사해 둔 쿠키도 더는 쓸 수 없다", async () => {
+  const cookie = await login();
+  const other = await login();
+  assert.equal((await get("/api/me/card", cookie)).status, 200);
+  await fetch(web + "/auth/logout", { method: "POST", headers: { cookie, "x-mcbot-request": "1" } });
+
+  const calls = discordUserCalls;
+  const denied = await get("/api/me/card", cookie);
+  assert.equal(denied.status, 401);
+  assert.equal(setCookies(denied).mcbot_session, "");
+  assert.equal((await fetch(`${web}/api/servers/${GUILD}/log`, {
+    method: "PUT", headers: { cookie, "content-type": "application/json", "x-mcbot-request": "1" }, body: "{}",
+  })).status, 401);
+  assert.equal((await (await get("/api/session", cookie)).json()).user, null);
+  assert.equal((await get("/servers", cookie)).headers.get("location"), "/");
+  assert.equal((await get("/me/card", cookie)).headers.get("location"), "/");
+  assert.equal(discordUserCalls, calls, "로그아웃한 세션 때문에 Discord에 묻지 않는다");
+  // 따로 로그인한 다른 세션은 그대로
+  assert.equal((await get("/api/me/card", other)).status, 200);
+});
+
+test("서버를 다시 켜면 모르는 세션을 Discord에 확인한다", async () => {
+  const cookie = await login();
+  const restarted = await listen(createApp(config));
+  const card = () => fetch(`${restarted}/api/me/card`, { headers: { cookie } });
+  try {
+    // Discord가 답하지 않으면 통과시키지도, 로그아웃시키지도 않는다.
+    discordUserStatus = 500;
+    const unknown = await card();
+    assert.equal(unknown.status, 503);
+    assert.equal((await unknown.json()).error, "discord_unavailable");
+    assert.equal(unknown.headers.getSetCookie().length, 0);
+    assert.notEqual((await (await fetch(`${restarted}/api/session`, { headers: { cookie } })).json()).user, null);
+
+    // 로그아웃하면서 철회한 토큰
+    const again = await listen(createApp(config));
+    discordUserStatus = 401;
+    const calls = discordUserCalls;
+    const statuses = await Promise.all([1, 2, 3].map(async () => (await fetch(`${again}/api/me/card`, { headers: { cookie } })).status));
+    assert.deepEqual(statuses, [401, 401, 401]);
+    assert.equal(discordUserCalls, calls + 1, "동시에 온 요청은 한 번만 묻는다");
+  } finally {
+    discordUserStatus = 200;
+  }
+  const third = await listen(createApp(config));
+  assert.equal((await fetch(`${third}/api/me/card`, { headers: { cookie } })).status, 200);
+});
+
+test("Discord에서 서버 목록을 읽지 못하면 503이고, 잠시 다시 묻지 않는다", async () => {
+  const cookie = await login();
+  const calls = discordGuildsCalls;
+  discordGuildsStatus = 429;
+  try {
+    for (let i = 0; i < 3; i++) {
+      const response = await get("/api/servers", cookie);
+      assert.equal(response.status, 503);
+      assert.equal((await response.json()).error, "discord_unavailable");
+    }
+    assert.equal(discordGuildsCalls, calls + 1);
+  } finally {
+    discordGuildsStatus = 200;
+  }
+});
+
+test("확인한 지 오래된 세션은 다시 확인하고, 그때 Discord가 답하지 않으면 계속 쓰게 한다", async () => {
+  let now = 1_000_000;
+  let calls = 0;
+  let answer: () => Promise<unknown> = async () => ({});
+  const liveness = new SessionLiveness(() => (calls++, answer()), () => now);
+  // sid가 없는 예전 쿠키
+  const session: Session = { userId: OWNER, name: "x", avatarUrl: null, accessToken: "old", expiresAt: 0 };
+  assert.equal(await liveness.check(session), "alive");
+  assert.equal(await liveness.check(session), "alive");
+  assert.equal(calls, 1);
+
+  now += 10 * 60_000;
+  answer = () => Promise.reject(new DiscordError(0, "연결 실패"));
+  assert.equal(await liveness.check(session), "alive");
+  assert.equal(await liveness.check(session), "alive");
+  assert.equal(calls, 2, "10초 동안은 다시 묻지 않는다");
+
+  now += 10_000;
+  answer = () => Promise.reject(new DiscordError(401, "철회됨"));
+  assert.equal(await liveness.check(session), "dead");
+  assert.equal(calls, 3);
+
+  // 확인하는 사이에 로그아웃하면 확인이 성공해도 막는다.
+  let finish = () => {};
+  answer = () => new Promise<void>((resolve) => (finish = resolve));
+  const leaving: Session = { ...session, sid: "leaving" };
+  const checking = liveness.check(leaving);
+  liveness.markDead(leaving);
+  finish();
+  assert.equal(await checking, "dead");
+  assert.equal(await liveness.check(leaving), "dead");
 });
 
 test("로그아웃은 CSRF 헤더가 필요하고 쿠키를 지운다", async () => {
@@ -392,7 +500,7 @@ test("로그아웃은 CSRF 헤더가 필요하고 쿠키를 지운다", async ()
 test("봇에 연결하지 못하면 502로 알린다", async () => {
   const down = createApp({
     port: 0, host: null, publicUrl: "http://web.test", discordClientId: "c", discordClientSecret: "s",
-    discordApiUrl: "http://127.0.0.1:1", discordAuthorizeUrl: "https://discord.test/authorize",
+    discordApiUrl: config.discordApiUrl, discordAuthorizeUrl: "https://discord.test/authorize",
     sessionSecret: "s".repeat(40), botApiUrl: "http://127.0.0.1:1", botApiToken: BOT_TOKEN, supportUrl: null, clientDir: null,
   });
   const url = await listen(down);

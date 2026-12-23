@@ -4,6 +4,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { Bot, type BotResponse } from "./bot.js";
 import type { Config } from "./config.js";
 import { Discord, DiscordError, type DiscordGuild } from "./discord.js";
+import { SessionLiveness } from "./liveness.js";
 import { cookie, parseCookies, Sealer, type Session } from "./session.js";
 
 const SESSION_COOKIE = "mcbot_session";
@@ -20,6 +21,8 @@ const SEARCHES_PER_MINUTE = 40;
 const CREATIONS_PER_MINUTE = 10;
 /** 소유한 서버 목록을 Discord에 다시 묻지 않는 시간. Discord 요청 제한에 걸리지 않게 함 */
 const GUILD_CACHE_MS = 30_000;
+/** 목록을 읽지 못했을 때 다시 물어보기까지 기다리는 시간 */
+const GUILD_RETRY_MS = 10_000;
 
 interface ManagedBotGuild {
   id: string;
@@ -38,7 +41,9 @@ export function createApp(config: Config) {
   const discord = new Discord(config);
   const bot = new Bot(config);
   const secure = config.publicUrl.startsWith("https://");
-  const guildCache = new Map<string, { at: number; guilds: DiscordGuild[] }>();
+  const liveness = new SessionLiveness((accessToken) => discord.user(accessToken));
+  /** 세션별로 소유한 서버 목록. 읽는 중인 요청도 담아 두어 동시에 여러 번 묻지 않는다. */
+  const guildCache = new Map<string, { until: number; guilds: Promise<DiscordGuild[]> }>();
   const previewLimit = perMinute(PREVIEWS_PER_MINUTE);
   const searchLimit = perMinute(SEARCHES_PER_MINUTE);
   const creationLimit = perMinute(CREATIONS_PER_MINUTE);
@@ -79,12 +84,29 @@ export function createApp(config: Config) {
     res.append("Set-Cookie", cookie(SESSION_COOKIE, "", { maxAgeSeconds: 0, secure }));
   };
 
-  const requireSession = (req: Request, res: Response, next: NextFunction) => {
+  /** 로그아웃했거나 토큰이 철회된 세션이면 쿠키를 지우고 null. Discord에 확인하지 못한 세션은 verified가 false */
+  const liveSession = async (req: Request, res: Response): Promise<{ session: Session; verified: boolean } | null> => {
     const session = readSession(req);
-    if (!session) {
+    if (!session) return null;
+    const state = await liveness.check(session);
+    if (state === "dead") {
+      clearSession(res);
+      return null;
+    }
+    return { session, verified: state === "alive" };
+  };
+
+  const requireSession = async (req: Request, res: Response, next: NextFunction) => {
+    const live = await liveSession(req, res);
+    if (!live) {
       res.status(401).json({ error: "unauthenticated", message: "로그인이 필요해요.", problems: [] });
       return;
     }
+    if (!live.verified) {
+      discordUnavailable(res);
+      return;
+    }
+    const { session } = live;
     (req as AuthedRequest).session = session;
     next();
   };
@@ -99,15 +121,25 @@ export function createApp(config: Config) {
 
   /** Discord 기준으로 이 사용자가 소유한 서버. Discord 토큰이 더는 안 통하면 null */
   const discordOwnedGuilds = async (session: Session): Promise<DiscordGuild[] | null> => {
-    const cached = guildCache.get(session.userId);
-    if (cached && Date.now() - cached.at < GUILD_CACHE_MS) return cached.guilds;
-    try {
-      const guilds = await discord.ownedGuilds(session.accessToken);
-      guildCache.set(session.userId, { at: Date.now(), guilds });
+    const key = SessionLiveness.key(session);
+    let cached = guildCache.get(key);
+    if (!cached || Date.now() >= cached.until) {
+      const entry = { until: Infinity, guilds: discord.ownedGuilds(session.accessToken) };
+      entry.guilds.then(
+        () => (entry.until = Date.now() + GUILD_CACHE_MS),
+        () => (entry.until = Date.now() + GUILD_RETRY_MS),
+      );
+      guildCache.set(key, entry);
       if (guildCache.size > 5000) guildCache.delete(guildCache.keys().next().value!);
-      return guilds;
+      cached = entry;
+    }
+    try {
+      return await cached.guilds;
     } catch (error) {
-      if (error instanceof DiscordError && error.status === 401) return null;
+      if (error instanceof DiscordError && error.status === 401) {
+        liveness.markDead(session);
+        return null;
+      }
       throw error;
     }
   };
@@ -140,12 +172,14 @@ export function createApp(config: Config) {
       const user = await discord.user(token.accessToken);
       const maxAgeSeconds = Math.max(60, Math.min(token.expiresInSeconds, 7 * 24 * 3600));
       const session: Session = {
+        sid: randomBytes(18).toString("base64url"),
         userId: user.id,
         name: user.name,
         avatarUrl: user.avatarUrl,
         accessToken: token.accessToken,
         expiresAt: Date.now() + maxAgeSeconds * 1000,
       };
+      liveness.markAlive(session);
       res.append("Set-Cookie", cookie(SESSION_COOKIE, sealer.seal(session), { maxAgeSeconds, secure }));
       res.redirect("/servers");
     } catch (error) {
@@ -157,7 +191,9 @@ export function createApp(config: Config) {
   app.post("/auth/logout", requireCsrfHeader, async (req, res) => {
     const session = readSession(req);
     if (session) {
-      guildCache.delete(session.userId);
+      // Discord의 답을 기다리는 동안에도 이 쿠키를 쓸 수 없게 먼저 막는다.
+      liveness.markDead(session);
+      guildCache.delete(SessionLiveness.key(session));
       await discord.revoke(session.accessToken);
     }
     clearSession(res);
@@ -173,8 +209,8 @@ export function createApp(config: Config) {
 
   /** 첫 화면에 필요한 정보. 로그인하지 않아도 볼 수 있음 */
   app.get("/api/session", async (req, res) => {
-    const session = readSession(req);
-    const meta = await bot.meta();
+    const [live, meta] = await Promise.all([liveSession(req, res), bot.meta()]);
+    const session = live?.session;
     res.json({
       user: session ? { id: session.userId, name: session.name, avatarUrl: session.avatarUrl } : null,
       bot: meta.status === 200 ? meta.body : null,
@@ -355,7 +391,7 @@ export function createApp(config: Config) {
    * 화면(src/)과 API도 같은 확인을 하므로 여기를 지나쳐도 설정은 보이지 않는다.
    */
   app.get(["/servers", "/servers/*rest"], async (req, res, next) => {
-    const session = readSession(req);
+    const session = (await liveSession(req, res))?.session;
     if (!session) {
       res.redirect("/");
       return;
@@ -375,8 +411,8 @@ export function createApp(config: Config) {
   });
 
   /** 개인 설정 화면도 로그인해야 볼 수 있다. */
-  app.get(["/me", "/me/*rest"], (req, res, next) => {
-    if (!readSession(req)) {
+  app.get(["/me", "/me/*rest"], async (req, res, next) => {
+    if (!(await liveSession(req, res))) {
       res.redirect("/");
       return;
     }
@@ -393,6 +429,11 @@ export function createApp(config: Config) {
   }
 
   app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (error instanceof DiscordError) {
+      console.error("Discord 요청 실패:", error.status, error.message);
+      discordUnavailable(res);
+      return;
+    }
     const status = (error as { status?: number }).status;
     if (status && status >= 400 && status < 500) {
       // 잘못된 JSON, 너무 큰 본문 등
@@ -404,6 +445,10 @@ export function createApp(config: Config) {
   });
 
   return app;
+}
+
+function discordUnavailable(res: Response): void {
+  res.status(503).json({ error: "discord_unavailable", message: "Discord에 확인하지 못했어요. 잠시 후 다시 시도해 주세요.", problems: [] });
 }
 
 /** 한 사용자가 1분에 max번까지만 하게 한다. 돌려주는 값은 더 기다려야 하는 초이고, 0이면 해도 된다. */
