@@ -1,0 +1,35 @@
+# main으로 가는 PR에서 테스트를 돌리고 빌드되는지 확인한다. 이미지는 병합된 뒤 docker.yml이 올린다.
+name: Test
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# 같은 PR에 새로 push하면 앞의 실행은 멈춘다.
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # 타입 검사도 여기서 한다.
+      - name: 빌드
+        run: npm run build
+
+      - name: 테스트
+        run: npm test
