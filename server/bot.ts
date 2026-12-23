@@ -27,9 +27,13 @@ export class Bot {
     return this.request("GET", "/api/meta");
   }
 
-  /** 이 사용자가 소유했거나 소유자에게 접근 권한을 받은 서버 */
-  managedGuilds(userId: string): Promise<BotResponse> {
-    return this.request("GET", `/api/users/${userId}/guilds`);
+  /**
+   * 이 사용자가 소유했거나, 관리자이거나, 소유자에게 접근 권한을 받은 서버.
+   * 봇은 멤버를 모두 기억하지 않으므로, 관리자인지는 administratorOf로 알려 준 서버만 직접 확인한다.
+   */
+  managedGuilds(userId: string, administratorOf: string[]): Promise<BotResponse> {
+    const query = administratorOf.length > 0 ? `?administrator=${administratorOf.join(",")}` : "";
+    return this.request("GET", `/api/users/${userId}/guilds${query}`);
   }
 
   guild(guildId: string, userId: string): Promise<BotResponse> {

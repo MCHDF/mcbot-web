@@ -38,7 +38,7 @@ export function Servers() {
       <TopBar />
       <main className="page narrow">
         <h1>관리할 서버를 고르세요</h1>
-        <p className="page-lead">내가 소유했거나 접근 권한을 받은 서버가 보여요.</p>
+        <p className="page-lead">내가 소유했거나, 관리자이거나, 접근 권한을 받은 서버가 보여요.</p>
 
         {notice && (
           <p className="notice" role="alert">
@@ -61,7 +61,7 @@ export function Servers() {
         ) : servers.length === 0 ? (
           <div className="empty">
             <p>관리할 수 있는 서버가 없어요.</p>
-            <p>서버 설정은 소유자와 소유자가 접근 권한을 준 사람만 바꿀 수 있어요. 다른 계정으로 서버를 만들었다면 그 계정으로 로그인해 주세요.</p>
+            <p>서버 설정은 소유자와 관리자, 소유자가 접근 권한을 준 사람만 바꿀 수 있어요. 다른 계정으로 서버를 만들었다면 그 계정으로 로그인해 주세요.</p>
             <p>
               서버가 없어도 <Link to="/me/card">내 XP 카드</Link>는 꾸밀 수 있어요.
             </p>
@@ -75,7 +75,7 @@ export function Servers() {
                     <Link className="server-row" to={`/servers/${server.id}`}>
                       <GuildIcon name={server.name} iconUrl={server.iconUrl} />
                       <span className="server-name">{server.name}</span>
-                      {!server.owner && <span className="server-badge">권한 받음</span>}
+                      {!server.owner && <span className="server-badge">{server.administrator ? "관리자" : "권한 받음"}</span>}
                       {server.memberCount !== null && (
                         <span className="server-meta">멤버 {server.memberCount.toLocaleString("ko-KR")}명</span>
                       )}

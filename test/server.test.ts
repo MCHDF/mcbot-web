@@ -13,9 +13,11 @@ const OWNER = "111";
 const GUILD = "999";
 /** 소유하지 않았지만 접근 권한을 받은 서버 */
 const SHARED = "666";
+/** 소유하지 않았지만 관리자인 서버 */
+const ADMIN = "555";
 
 /** 가짜 봇 API와 가짜 Discord가 받은 요청 */
-const seen: { bot: string[]; putBodies: unknown[] } = { bot: [], putBodies: [] };
+const seen: { bot: string[]; putBodies: unknown[]; administratorOf: unknown[] } = { bot: [], putBodies: [], administratorOf: [] };
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 2, 3]);
 let discordGuildsStatus = 200;
 /** 토큰 확인(/users/@me)에 돌려줄 상태와, 물어본 횟수 */
@@ -51,9 +53,12 @@ before(async () => {
   });
   bot.get("/api/meta", (_req, res) => res.json({ name: "MCBOT", avatarUrl: "", inviteUrl: "https://invite", guildCount: 3 }));
   bot.get("/api/users/:id/guilds", (req, res) =>
-    res.json(req.params.id === OWNER ? [
+    (seen.administratorOf.push(req.query.administrator), res).json(req.params.id === OWNER ? [
       { id: GUILD, name: "내 서버", iconUrl: null, memberCount: 10 }, // owner를 모르는 예전 봇의 응답
       { id: SHARED, name: "맡은 서버", iconUrl: null, memberCount: 20, owner: false },
+      // 실제 봇처럼, 확인해 달라고 한 서버만 관리자인지 본다.
+      ...(String(req.query.administrator ?? "").split(",").includes(ADMIN)
+        ? [{ id: ADMIN, name: "돕는 서버", iconUrl: null, memberCount: 30, owner: false, administrator: true }] : []),
     ] : []));
   bot.get("/api/guilds/:id", (req, res) => {
     if (req.headers["x-user-id"] !== OWNER) {
@@ -119,7 +124,9 @@ before(async () => {
     (discordGuildsCalls++, res).status(discordGuildsStatus).json([
       { id: GUILD, name: "내 서버", icon: null, owner: true },
       { id: "888", name: "봇 없는 서버", icon: "abc", owner: true },
-      { id: "777", name: "남의 서버", icon: null, owner: false },
+      { id: "777", name: "남의 서버", icon: null, owner: false, permissions: String(0x7fffffff - 8) },
+      { id: ADMIN, name: "돕는 서버", icon: null, owner: false, permissions: "2251799813685256" },
+      { id: "444", name: "봇이 확인하지 못한 서버", icon: null, owner: false, permissions: "8" },
     ]));
 
   config = {
@@ -205,7 +212,7 @@ test("만료된 세션은 받지 않는다", async () => {
   assert.equal((await get("/api/servers", `mcbot_session=${otherKey}`)).status, 401);
 });
 
-test("로그인하면 소유했거나 권한을 받은 서버가 보이고, 봇이 없는 서버는 따로 표시된다", async () => {
+test("로그인하면 소유했거나 관리자이거나 권한을 받은 서버가 보이고, 봇이 없는 서버는 따로 표시된다", async () => {
   const cookie = await login();
   const session = await (await get("/api/session", cookie)).json();
   assert.deepEqual(session.user, { id: OWNER, name: "소유자", avatarUrl: null });
@@ -213,10 +220,12 @@ test("로그인하면 소유했거나 권한을 받은 서버가 보이고, 봇�
 
   const { servers } = await (await get("/api/servers", cookie)).json();
   assert.deepEqual(servers, [
-    { id: GUILD, name: "내 서버", iconUrl: null, memberCount: 10, owner: true, botPresent: true },
-    { id: SHARED, name: "맡은 서버", iconUrl: null, memberCount: 20, owner: false, botPresent: true },
-    { id: "888", name: "봇 없는 서버", iconUrl: "https://cdn.discordapp.com/icons/888/abc.png?size=96", memberCount: null, owner: true, botPresent: false },
+    { id: GUILD, name: "내 서버", iconUrl: null, memberCount: 10, owner: true, administrator: true, botPresent: true },
+    { id: SHARED, name: "맡은 서버", iconUrl: null, memberCount: 20, owner: false, administrator: false, botPresent: true },
+    { id: ADMIN, name: "돕는 서버", iconUrl: null, memberCount: 30, owner: false, administrator: true, botPresent: true },
+    { id: "888", name: "봇 없는 서버", iconUrl: "https://cdn.discordapp.com/icons/888/abc.png?size=96", memberCount: null, owner: true, administrator: true, botPresent: false },
   ]);
+  assert.equal(seen.administratorOf.at(-1), `${ADMIN},444`, "관리자 권한이 있는 서버만 봇에 확인을 부탁한다");
 });
 
 test("주소를 직접 입력해도 볼 권한이 없는 서버의 관리 화면으로 갈 수 없다", async () => {
@@ -226,9 +235,10 @@ test("주소를 직접 입력해도 볼 권한이 없는 서버의 관리 화면
     assert.equal(response.status, 302, path);
     assert.equal(response.headers.get("location"), "/servers", path);
   }
-  // 소유한 서버, 권한을 받은 서버, 서버 목록은 통과 (화면 파일은 이 테스트에서 서빙하지 않으므로 404)
+  // 소유한 서버, 권한을 받은 서버, 관리자인 서버, 서버 목록은 통과 (화면 파일은 이 테스트에서 서빙하지 않으므로 404)
   assert.equal((await get(`/servers/${GUILD}/log`, cookie)).status, 404);
   assert.equal((await get(`/servers/${SHARED}`, cookie)).status, 404);
+  assert.equal((await get(`/servers/${ADMIN}/log`, cookie)).status, 404);
   assert.equal((await get("/servers", cookie)).status, 404);
 });
 

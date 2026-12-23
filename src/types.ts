@@ -26,8 +26,9 @@ export interface ServerSummary {
   iconUrl: string | null;
   memberCount: number | null;
   botPresent: boolean;
-  /** 소유자인지. false면 소유자에게 접근 권한을 받은 서버 */
   owner: boolean;
+  /** 소유자이거나 관리자인지. false면 소유자에게 접근 권한을 받은 서버 */
+  administrator: boolean;
 }
 
 export type ChannelType = "TEXT" | "VOICE" | "CATEGORY" | "NEWS" | "STAGE" | "FORUM" | "MEDIA" | string;

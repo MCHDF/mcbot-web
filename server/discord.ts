@@ -10,7 +10,13 @@ export interface DiscordGuild {
   id: string;
   name: string;
   iconUrl: string | null;
+  owner: boolean;
+  /** "관리자" 권한이 있는지. 소유자도 true */
+  administrator: boolean;
 }
+
+/** Discord 권한 값에서 "관리자"(ADMINISTRATOR)에 해당하는 비트 */
+const ADMINISTRATOR = 1n << 3n;
 
 export interface Token {
   accessToken: string;
@@ -24,7 +30,7 @@ export class DiscordError extends Error {
   }
 }
 
-/** 로그인에 쓰는 Discord OAuth2 호출. scope: identify(누구인지), guilds(어느 서버의 소유자인지) */
+/** 로그인에 쓰는 Discord OAuth2 호출. scope: identify(누구인지), guilds(어느 서버의 소유자 · 관리자인지) */
 export class Discord {
   static readonly SCOPE = "identify guilds";
 
@@ -81,19 +87,21 @@ export class Discord {
     };
   }
 
-  /** 이 사용자가 소유한 서버 (봇이 없는 서버 포함) */
-  async ownedGuilds(accessToken: string): Promise<DiscordGuild[]> {
-    const guilds = await this.get<{ id: string; name: string; icon?: string | null; owner?: boolean }[]>(
+  /** 이 사용자가 소유했거나 관리자인 서버 (봇이 없는 서버 포함) */
+  async administeredGuilds(accessToken: string): Promise<DiscordGuild[]> {
+    const guilds = await this.get<{ id: string; name: string; icon?: string | null; owner?: boolean; permissions?: string }[]>(
       "/users/@me/guilds",
       accessToken,
     );
     return guilds
-      .filter((guild) => guild.owner === true)
       .map((guild) => ({
         id: guild.id,
         name: guild.name,
         iconUrl: guild.icon ? `https://cdn.discordapp.com/icons/${guild.id}/${guild.icon}.png?size=96` : null,
-      }));
+        owner: guild.owner === true,
+        administrator: guild.owner === true || (BigInt(guild.permissions ?? 0) & ADMINISTRATOR) !== 0n,
+      }))
+      .filter((guild) => guild.administrator);
   }
 
   /**

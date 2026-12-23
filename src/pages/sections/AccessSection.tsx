@@ -36,8 +36,8 @@ export function AccessSection({ detail, onUnauthorized }: SectionProps) {
     <>
       <h1>접근 권한</h1>
       <p className="page-lead">
-        이 서버의 설정을 함께 관리할 사람을 정합니다. 고른 사람은 모든 설정을 보고 바꿀 수 있어요. 이 화면은 서버 소유자에게만
-        보여요.
+        이 서버의 설정을 함께 관리할 사람을 정합니다. Discord에서 관리자 권한이 있는 멤버는 여기서 고르지 않아도 들어올 수 있어요.
+        이 화면은 서버 소유자에게만 보여요.
       </p>
       {error ? (
         <div className="notice error" role="alert">

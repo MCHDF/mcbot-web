@@ -19,7 +19,7 @@ const PREVIEWS_PER_MINUTE = 90;
 const SEARCHES_PER_MINUTE = 40;
 /** 안내문 올리기와 역할 만들기는 누를 때마다 Discord에 새로 만들어지므로 적게 둔다. */
 const CREATIONS_PER_MINUTE = 10;
-/** 소유한 서버 목록을 Discord에 다시 묻지 않는 시간. Discord 요청 제한에 걸리지 않게 함 */
+/** 소유했거나 관리자인 서버 목록을 Discord에 다시 묻지 않는 시간. Discord 요청 제한에 걸리지 않게 함 */
 const GUILD_CACHE_MS = 30_000;
 /** 목록을 읽지 못했을 때 다시 물어보기까지 기다리는 시간 */
 const GUILD_RETRY_MS = 10_000;
@@ -31,6 +31,8 @@ interface ManagedBotGuild {
   memberCount: number;
   /** 접근 권한 기능이 없는 예전 봇은 보내지 않는다. 그런 봇은 소유한 서버만 알려 준다. */
   owner?: boolean;
+  /** 소유자이거나 관리자인지. 관리자가 들어올 수 없던 예전 봇은 보내지 않는다. */
+  administrator?: boolean;
 }
 
 type AuthedRequest = Request & { session: Session };
@@ -42,7 +44,7 @@ export function createApp(config: Config) {
   const bot = new Bot(config);
   const secure = config.publicUrl.startsWith("https://");
   const liveness = new SessionLiveness((accessToken) => discord.user(accessToken));
-  /** 세션별로 소유한 서버 목록. 읽는 중인 요청도 담아 두어 동시에 여러 번 묻지 않는다. */
+  /** 세션별로 소유했거나 관리자인 서버 목록. 읽는 중인 요청도 담아 두어 동시에 여러 번 묻지 않는다. */
   const guildCache = new Map<string, { until: number; guilds: Promise<DiscordGuild[]> }>();
   const previewLimit = perMinute(PREVIEWS_PER_MINUTE);
   const searchLimit = perMinute(SEARCHES_PER_MINUTE);
@@ -119,12 +121,12 @@ export function createApp(config: Config) {
     next();
   };
 
-  /** Discord 기준으로 이 사용자가 소유한 서버. Discord 토큰이 더는 안 통하면 null */
-  const discordOwnedGuilds = async (session: Session): Promise<DiscordGuild[] | null> => {
+  /** Discord 기준으로 이 사용자가 소유했거나 관리자인 서버. Discord 토큰이 더는 안 통하면 null */
+  const discordGuilds = async (session: Session): Promise<DiscordGuild[] | null> => {
     const key = SessionLiveness.key(session);
     let cached = guildCache.get(key);
     if (!cached || Date.now() >= cached.until) {
-      const entry = { until: Infinity, guilds: discord.ownedGuilds(session.accessToken) };
+      const entry = { until: Infinity, guilds: discord.administeredGuilds(session.accessToken) };
       entry.guilds.then(
         () => (entry.until = Date.now() + GUILD_CACHE_MS),
         () => (entry.until = Date.now() + GUILD_RETRY_MS),
@@ -218,15 +220,17 @@ export function createApp(config: Config) {
     });
   });
 
-  /** 소유했거나 접근 권한을 받은 서버 목록. 소유한 서버 중 봇이 없는 서버는 초대 링크를 보여 준다. */
+  /** 소유했거나, 관리자이거나, 접근 권한을 받은 서버 목록. 소유한 서버 중 봇이 없는 서버는 초대 링크를 보여 준다. */
   app.get("/api/servers", requireSession, async (req, res) => {
     const { session } = req as AuthedRequest;
-    const [owned, managed] = await Promise.all([discordOwnedGuilds(session), bot.managedGuilds(session.userId)]);
-    if (owned === null) {
+    const guilds = await discordGuilds(session);
+    if (guilds === null) {
       clearSession(res);
       res.status(401).json({ error: "unauthenticated", message: "로그인이 만료됐어요. 다시 로그인해 주세요.", problems: [] });
       return;
     }
+    const administratorOf = guilds.filter((guild) => !guild.owner).map((guild) => guild.id);
+    const managed = await bot.managedGuilds(session.userId, administratorOf);
     if (managed.status !== 200) {
       res.status(managed.status).json(managed.body);
       return;
@@ -234,10 +238,14 @@ export function createApp(config: Config) {
     const botGuilds = new Map((managed.body as ManagedBotGuild[]).map((guild) => [guild.id, guild]));
     const servers = [
       // 봇이 아는 서버가 기준. Discord 목록은 30초 늦을 수 있음
-      ...[...botGuilds.values()].map((guild) => ({ ...guild, owner: guild.owner !== false, botPresent: true })),
-      ...owned
-        .filter((guild) => !botGuilds.has(guild.id))
-        .map((guild) => ({ ...guild, memberCount: null, owner: true, botPresent: false })),
+      ...[...botGuilds.values()].map((guild) => {
+        const owner = guild.owner !== false;
+        return { ...guild, owner, administrator: guild.administrator ?? owner, botPresent: true };
+      }),
+      // 관리자이기만 한 서버는 봇이 있는데도 확인하지 못해 빠졌을 수 있어 "봇이 없는 서버"로 보여 주지 않는다.
+      ...guilds
+        .filter((guild) => guild.owner && !botGuilds.has(guild.id))
+        .map((guild) => ({ ...guild, memberCount: null, botPresent: false })),
     ];
     res.json({ servers });
   });
@@ -398,7 +406,7 @@ export function createApp(config: Config) {
     }
     const guildId = req.path.split("/")[2];
     if (guildId) {
-      const managed = SNOWFLAKE.test(guildId) ? await bot.managedGuilds(session.userId) : null;
+      const managed = SNOWFLAKE.test(guildId) ? await bot.managedGuilds(session.userId, [guildId]) : null;
       // 봇에 연결하지 못했을 때는 화면이 오류를 안내하도록 그대로 보낸다.
       const reachable = managed?.status === 200;
       const allowed = reachable && (managed.body as ManagedBotGuild[]).some((guild) => guild.id === guildId);
