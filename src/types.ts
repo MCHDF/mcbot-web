@@ -102,6 +102,51 @@ export interface GuildDetail {
   logCategories: LogCategoryDef[];
   /** 지금 보고 있는 사람. 접근 권한 기능이 없는 예전 봇은 보내지 않는다. */
   viewer?: { owner: boolean };
+  /** 봇이 지원하는 기능. 예전 봇은 보내지 않는다. */
+  features?: string[];
+}
+
+export interface TicketButton {
+  /** 아직 저장하지 않은 버튼은 null */
+  id: string | null;
+  label: string;
+  /** 유니코드 이모지 또는 <:이름:ID> */
+  emoji: string | null;
+  ticketTitle: string;
+  ticketMessage: string;
+  mentionRoleIds: string[];
+}
+
+export interface TicketSettings {
+  enabled: boolean;
+  panelTitle: string;
+  panelDescription: string;
+  buttons: TicketButton[];
+  /** 티켓 채널을 만들 카테고리 */
+  categoryId: string | null;
+  /** 대화 기록 스레드를 만들 채널. null이면 기록하지 않음 */
+  logChannelId: string | null;
+  /** 티켓을 만들 수 있는 역할. 비어 있으면 모두 */
+  creatorRoleIds: string[];
+  /** 모든 티켓을 볼 수 있는 역할 */
+  staffRoleIds: string[];
+}
+
+export interface TicketRole extends AccessRole {
+  /** 봇이 이 역할을 멘션하면 실제로 알림이 가는지 */
+  mentionable: boolean;
+}
+
+export interface TicketDetail {
+  settings: TicketSettings;
+  /** 올려 둔 안내문 */
+  panel: { channelId: string; url: string } | null;
+  roles: TicketRole[];
+  /** 봇에게 역할을 만들 권한이 있는지 */
+  canCreateRoles: boolean;
+  /** 저장은 됐지만 알려야 할 일 */
+  notice: string | null;
+  limits: { buttons: number; label: number; title: number; text: number; roles: number; mentionRoles: number };
 }
 
 export interface AccessRole {

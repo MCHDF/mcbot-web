@@ -1,4 +1,4 @@
-import { channelLabel, ChannelSelect } from "../../components/ChannelSelect";
+import { channelLabel, ChannelSelect, UNKNOWN_CHANNEL } from "../../components/ChannelSelect";
 import { Switch } from "../../components/Chrome";
 import { SaveBar } from "../../components/SaveBar";
 import type { Channel, LogCategoryDef, LogCategorySettings, LogSettings } from "../../types";
@@ -102,7 +102,7 @@ function CategoryEditor(props: {
               emptyLabel="기본 로그 채널 사용"
               flagMissing
             />
-            {!target && <p className="warning">기록할 채널이 없어요. 기본 로그 채널을 정하거나 여기서 채널을 골라 주세요.</p>}
+            {(value.channelId ?? props.defaultChannelId) === null && <p className="warning">기록할 채널이 없어요. 기본 로그 채널을 정하거나 여기서 채널을 골라 주세요.</p>}
             {target && missing.length > 0 && (
               <p className="warning">
                 봇에게 {channelLabel(target)} 채널의 {missing.map((permission) => permission.label).join(", ")} 권한이
@@ -138,10 +138,10 @@ function CategoryEditor(props: {
                 <ul className="chips">
                   {excluded.map((item) => (
                     <li key={item.id}>
-                      {item.channel ? channelLabel(item.channel) : "찾을 수 없는 채널"}
+                      {item.channel ? channelLabel(item.channel) : UNKNOWN_CHANNEL}
                       <button
                         type="button"
-                        aria-label={`${item.channel?.name ?? "찾을 수 없는 채널"} 빼기`}
+                        aria-label={`${item.channel?.name ?? UNKNOWN_CHANNEL} 빼기`}
                         onClick={() =>
                           onChange({ ...value, excludedChannels: value.excludedChannels.filter((c) => c !== item.id) })
                         }

@@ -2,6 +2,9 @@ import type { Channel } from "../types";
 
 const PREFIX: Record<string, string> = { TEXT: "#", NEWS: "#", FORUM: "#", MEDIA: "#", VOICE: "🔊", STAGE: "🔊" };
 
+/** 설정에는 있지만 목록에 없는 채널. 삭제됐거나, 지금 보고 있는 사람이 Discord에서 볼 수 없는 채널 */
+export const UNKNOWN_CHANNEL = "볼 수 없거나 사라진 채널";
+
 export function channelLabel(channel: Channel): string {
   return `${PREFIX[channel.type] ?? ""} ${channel.name}`.trim();
 }
@@ -35,7 +38,7 @@ export function ChannelSelect(props: {
   ]
     .map((group) => ({ ...group, channels: selectable.filter((channel) => channel.parentId === group.id) }))
     .filter((group) => group.channels.length > 0);
-  // 설정에 남아 있지만 목록에 없는 채널 (삭제됐거나 종류가 바뀜)
+  // 설정에 남아 있지만 목록에 없는 채널 (삭제됐거나, 종류가 바뀌었거나, 볼 수 없음)
   const unknown = props.value !== null && !selectable.some((channel) => channel.id === props.value);
 
   const option = (channel: Channel) => (
@@ -54,7 +57,7 @@ export function ChannelSelect(props: {
       onChange={(event) => props.onChange(event.target.value || null)}
     >
       <option value="">{props.emptyLabel}</option>
-      {unknown && <option value={props.value!}>찾을 수 없는 채널</option>}
+      {unknown && <option value={props.value!}>{UNKNOWN_CHANNEL}</option>}
       {groups.map((group) =>
         group.id === null && groups.length === 1 ? (
           group.channels.map(option)

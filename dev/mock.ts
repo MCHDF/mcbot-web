@@ -11,7 +11,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
 import express from "express";
 import { createApp } from "../server/app.js";
-import type { AccessDetail, AccessUser, CardChoice, CardDetail, CardThemeDef, Channel, GuildDetail, LogCategoryDef, Settings } from "../src/types.js";
+import type { AccessDetail, AccessUser, CardChoice, CardDetail, CardThemeDef, Channel, GuildDetail, LogCategoryDef, Settings, TicketDetail, TicketRole, TicketSettings } from "../src/types.js";
 
 const USER = { id: "100000000000000001", username: "mchdf", global_name: "MCHDF", avatar: null };
 const BOT_TOKEN = "mock-bot-token-mock-bot-token-mock";
@@ -104,12 +104,15 @@ const GUILD_ID = "300000000000000001";
 const SHARED_ID = "300000000000000003";
 const detail = (id: string): GuildDetail => ({
   viewer: { owner: id === GUILD_ID },
+  features: ["ticket"],
   guild: {
     id, name: id === GUILD_ID ? "카운터온라인" : "남의 서버", iconUrl: null, memberCount: 1284, onlineCount: 312,
     textChannelCount: 8, voiceChannelCount: 4, roleCount: 17, boostCount: 9, boostTier: 2,
     createdAt: "2019-03-14T09:00:00Z", botJoinedAt: "2021-08-02T12:30:00Z",
   },
-  channels, settings, logCategories,
+  // 권한만 받은 서버에서는 '운영' 카테고리를 볼 수 없는 것으로 한다.
+  channels: id === GUILD_ID ? channels : channels.filter((item) => item.id !== "203" && item.parentId !== "203"),
+  settings, logCategories,
 });
 
 // ------------------------------------------------------------------ 접근 권한
@@ -132,6 +135,31 @@ const access: AccessDetail = {
   maxRoles: 20,
   maxUsers: 50,
 };
+
+// ------------------------------------------------------------------ 티켓
+
+const ticket: TicketDetail = {
+  settings: {
+    enabled: true,
+    panelTitle: "카운터온라인 문의",
+    panelDescription: "도움이 필요하면 아래 버튼을 눌러 주세요.\n\n**[ 유의사항 ]**\n- 문의 내용에 맞는 버튼을 골라 주세요.",
+    buttons: [
+      { id: "1", label: "일반 문의", emoji: "📩", ticketTitle: "문의 티켓을 열었어요", ticketMessage: "문의할 내용을 남겨 주세요.", mentionRoleIds: ["502"] },
+      { id: "2", label: "이용 정지 소명", emoji: "📝", ticketTitle: "소명 티켓을 열었어요", ticketMessage: "육하원칙에 맞게 적어 주세요.", mentionRoleIds: [] },
+    ],
+    categoryId: "203", logChannelId: "233", creatorRoleIds: [], staffRoleIds: ["501"],
+  },
+  panel: null,
+  roles: [
+    { id: "501", name: "관리자", color: "#ED4245", mentionable: true },
+    { id: "502", name: "운영진", color: "#3498DB", mentionable: false },
+    { id: "503", name: "인증됨", color: null, mentionable: true },
+  ],
+  canCreateRoles: true,
+  notice: null,
+  limits: { buttons: 5, label: 80, title: 256, text: 2000, roles: 20, mentionRoles: 10 },
+};
+let nextId = 900;
 
 // ------------------------------------------------------------------ XP 카드 (개인 설정)
 
@@ -295,6 +323,35 @@ bot.put("/api/guilds/:id/access", (req, res) => {
 bot.get("/api/guilds/:id/members", (req, res) => {
   const query = String(req.query.q).toLowerCase();
   res.json(members.filter((user) => user.id === query || [user.name, user.username].some((name) => name.toLowerCase().startsWith(query))));
+});
+bot.get("/api/guilds/:id/ticket", (_req, res) => res.json(ticket));
+bot.put("/api/guilds/:id/ticket", (req, res) => {
+  const next = req.body as TicketSettings;
+  const problems: string[] = [];
+  if (next.enabled && next.buttons.length === 0) problems.push("버튼을 하나 이상 만들어 주세요.");
+  next.buttons.forEach((button, index) => {
+    if (!button.label.trim()) problems.push(`${index + 1}번째 버튼: 이름을 적어 주세요.`);
+  });
+  if (problems.length > 0) {
+    res.status(422).json({ error: "invalid_settings", message: "설정을 저장할 수 없어요.", problems });
+    return;
+  }
+  ticket.settings = {
+    ...next,
+    panelTitle: next.panelTitle.trim(),
+    buttons: next.buttons.map((button) => ({ ...button, id: button.id ?? String(nextId++), label: button.label.trim() })),
+  };
+  res.json(ticket);
+});
+bot.post("/api/guilds/:id/ticket/panel", (req, res) => {
+  const { channelId } = req.body as { channelId: string };
+  ticket.panel = { channelId, url: `https://discord.com/channels/${req.params.id}/${channelId}/${nextId++}` };
+  res.json(ticket);
+});
+bot.post("/api/guilds/:id/roles", (req, res) => {
+  const role: TicketRole = { id: String(nextId++), name: (req.body as { name: string }).name, color: null, mentionable: true };
+  ticket.roles.push(role);
+  res.json(role);
 });
 bot.put("/api/guilds/:id/log", (req, res) => {
   const next = req.body as Settings["log"];

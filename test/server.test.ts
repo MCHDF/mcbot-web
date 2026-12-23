@@ -60,6 +60,8 @@ before(async () => {
     res.json({ roleIds: ["1"] });
   });
   bot.get("/api/guilds/:id/members", (req, res) => res.json([{ id: "5", name: req.query.q }]));
+  bot.get("/api/guilds/:id/ticket", (_req, res) => res.json({ panel: null }));
+  bot.post(["/api/guilds/:id/ticket/panel", "/api/guilds/:id/roles"], (req, res) => res.json(req.body));
   bot.get("/api/users/:id/card", (req, res) => res.json({ card: { theme: "dark", accent: 0, banner: true }, owner: req.params.id }));
   bot.put("/api/users/:id/card", (req, res) => {
     seen.putBodies.push(req.body);
@@ -259,6 +261,38 @@ test("접근 권한은 로그인한 사용자의 ID로 봇에 전달되고, 소�
     `GET /api/guilds/${SHARED}/access user=${OWNER}`,
     `PUT /api/guilds/${GUILD}/access user=${OWNER}`,
   ]);
+});
+
+test("티켓 설정 · 안내문 · 역할 만들기는 로그인한 사용자의 ID로 봇에 전달된다", async () => {
+  assert.equal((await get(`/api/servers/${GUILD}/ticket`)).status, 401);
+  const cookie = await login();
+  const send = (method: string, path: string, body: string, headers: Record<string, string> = { "x-mcbot-request": "1" }) =>
+    fetch(`${web}/api/servers/${path}`, { method, headers: { cookie, "content-type": "application/json", ...headers }, body });
+
+  seen.bot.length = 0;
+  assert.deepEqual(await (await get(`/api/servers/${GUILD}/ticket`, cookie)).json(), { panel: null });
+  assert.equal((await send("PUT", `${GUILD}/ticket`, '{"enabled":true}')).status, 200);
+  assert.deepEqual(seen.putBodies.at(-1), { enabled: true });
+  assert.deepEqual(await (await send("POST", `${GUILD}/ticket/panel`, '{"channelId":"7"}')).json(), { channelId: "7" });
+  assert.deepEqual(await (await send("POST", `${GUILD}/roles`, '{"name":"문의"}')).json(), { name: "문의" });
+  assert.deepEqual(seen.bot, [
+    `GET /api/guilds/${GUILD}/ticket user=${OWNER}`,
+    `PUT /api/guilds/${GUILD}/ticket user=${OWNER}`,
+    `POST /api/guilds/${GUILD}/ticket/panel user=${OWNER}`,
+    `POST /api/guilds/${GUILD}/roles user=${OWNER}`,
+  ]);
+
+  // CSRF 헤더가 없거나 서버 ID가 아니면 봇까지 가지 않는다.
+  assert.equal((await send("POST", `${GUILD}/ticket/panel`, "{}", {})).status, 403);
+  assert.equal((await send("POST", `${GUILD}/roles`, "{}", {})).status, 403);
+  assert.equal((await send("POST", "abc/roles", "{}")).status, 404);
+  assert.equal(seen.bot.length, 4);
+
+  // 두 요청을 합쳐 1분에 10번까지
+  const statuses: number[] = [];
+  for (let i = 0; i < 9; i++) statuses.push((await send("POST", `${GUILD}/roles`, "{}")).status);
+  assert.equal(statuses.filter((status) => status === 200).length, 8);
+  assert.equal(statuses.at(-1), 429);
 });
 
 test("멤버 찾기는 검색어를 확인하고 너무 자주 하면 막는다", async () => {
