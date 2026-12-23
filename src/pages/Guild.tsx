@@ -4,6 +4,7 @@ import { api, ApiError } from "../api";
 import { useSession } from "../App";
 import { GuildIcon, TopBar } from "../components/Chrome";
 import type { GuildDetail, Settings } from "../types";
+import { AccessSection } from "./sections/AccessSection";
 import { CountChannelSection } from "./sections/CountChannelSection";
 import { InfoSection } from "./sections/InfoSection";
 import { LogSection } from "./sections/LogSection";
@@ -12,7 +13,7 @@ import { Overview } from "./sections/Overview";
 export interface SectionProps {
   detail: GuildDetail;
   onSaved: (settings: Settings) => void;
-  /** 저장하려는데 로그인이 풀렸거나 더는 소유자가 아닐 때 */
+  /** 저장하려는데 로그인이 풀렸거나 더는 볼 권한이 없을 때 */
   onUnauthorized: (error: ApiError) => void;
 }
 
@@ -36,7 +37,7 @@ export function Guild() {
         state: {
           notice:
             caught.status === 403
-              ? "서버 소유자만 설정을 볼 수 있어요."
+              ? "이 서버의 설정을 볼 권한이 없어요. 서버 소유자에게 접근 권한을 요청해 주세요."
               : "MCBOT이 없는 서버이거나 찾을 수 없는 서버예요.",
         },
       });
@@ -83,6 +84,7 @@ export function Guild() {
   }
 
   const base = `/servers/${guildId}`;
+  const isOwner = detail?.viewer?.owner === true;
   const section: SectionProps | null = detail && { detail, onSaved, onUnauthorized: turnAway };
 
   return (
@@ -105,6 +107,7 @@ export function Guild() {
           <NavLink to={`${base}/log`}>로그</NavLink>
           <NavLink to={`${base}/count-channel`}>멤버 수 채널</NavLink>
           <NavLink to={`${base}/info`}>/info 공개 범위</NavLink>
+          {isOwner && <NavLink to={`${base}/access`}>접근 권한</NavLink>}
         </nav>
         <main className="guild-main">
           {section === null ? (
@@ -117,6 +120,7 @@ export function Guild() {
               <Route path="log" element={<LogSection {...section} />} />
               <Route path="count-channel" element={<CountChannelSection {...section} />} />
               <Route path="info" element={<InfoSection {...section} />} />
+              {isOwner && <Route path="access" element={<AccessSection {...section} />} />}
               <Route path="*" element={<Navigate to={base} replace />} />
             </Routes>
           )}

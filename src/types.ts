@@ -26,6 +26,8 @@ export interface ServerSummary {
   iconUrl: string | null;
   memberCount: number | null;
   botPresent: boolean;
+  /** 소유자인지. false면 소유자에게 접근 권한을 받은 서버 */
+  owner: boolean;
 }
 
 export type ChannelType = "TEXT" | "VOICE" | "CATEGORY" | "NEWS" | "STAGE" | "FORUM" | "MEDIA" | string;
@@ -98,6 +100,35 @@ export interface GuildDetail {
   channels: Channel[];
   settings: Settings;
   logCategories: LogCategoryDef[];
+  /** 지금 보고 있는 사람. 접근 권한 기능이 없는 예전 봇은 보내지 않는다. */
+  viewer?: { owner: boolean };
+}
+
+export interface AccessRole {
+  id: string;
+  name: string;
+  /** #RRGGBB. 색이 없는 역할은 null */
+  color: string | null;
+}
+
+export interface AccessUser {
+  id: string;
+  /** 서버에서 보이는 이름 */
+  name: string;
+  /** Discord 사용자명 */
+  username: string;
+  avatarUrl: string | null;
+  inServer: boolean;
+}
+
+/** 소유자가 정한 대시보드 접근 권한 */
+export interface AccessDetail {
+  /** 고를 수 있는 역할 (Discord 순서) */
+  roles: AccessRole[];
+  roleIds: string[];
+  users: AccessUser[];
+  maxRoles: number;
+  maxUsers: number;
 }
 
 /** 고른 XP 카드 모양 */

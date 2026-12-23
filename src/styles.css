@@ -482,6 +482,15 @@ a.server-row:focus-visible {
   white-space: nowrap;
 }
 
+.server-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--line);
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
 .server-action {
   color: var(--brand-ink);
   font-weight: 500;
@@ -780,6 +789,62 @@ a.server-row:focus-visible {
 
 .chips button:hover {
   color: var(--error-ink);
+}
+
+/* 접근 권한 */
+
+.role-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: #99aab5;
+}
+
+.people {
+  max-width: 560px;
+  margin-bottom: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.member-search .people {
+  margin-top: 8px;
+}
+
+.people li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+}
+
+.people li + li {
+  border-top: 1px solid var(--line);
+}
+
+.people img,
+.person-blank {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
+
+.person-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.4;
+}
+
+.person-name span {
+  color: var(--ink-soft);
+  font-size: 0.875rem;
 }
 
 .preview {

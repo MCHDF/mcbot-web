@@ -27,12 +27,23 @@ export class Bot {
     return this.request("GET", "/api/meta");
   }
 
-  ownedGuilds(userId: string): Promise<BotResponse> {
+  /** 이 사용자가 소유했거나 소유자에게 접근 권한을 받은 서버 */
+  managedGuilds(userId: string): Promise<BotResponse> {
     return this.request("GET", `/api/users/${userId}/guilds`);
   }
 
   guild(guildId: string, userId: string): Promise<BotResponse> {
     return this.request("GET", `/api/guilds/${guildId}`, userId);
+  }
+
+  /** 접근 권한 (소유자만) */
+  access(guildId: string, userId: string): Promise<BotResponse> {
+    return this.request("GET", `/api/guilds/${guildId}/access`, userId);
+  }
+
+  /** 접근 권한을 줄 멤버 찾기 (소유자만) */
+  searchMembers(guildId: string, userId: string, query: string): Promise<BotResponse> {
+    return this.request("GET", `/api/guilds/${guildId}/members?${new URLSearchParams({ q: query })}`, userId);
   }
 
   updateSetting(guildId: string, setting: string, userId: string, body: unknown): Promise<BotResponse> {

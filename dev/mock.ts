@@ -11,7 +11,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
 import express from "express";
 import { createApp } from "../server/app.js";
-import type { CardChoice, CardDetail, CardThemeDef, Channel, GuildDetail, LogCategoryDef, Settings } from "../src/types.js";
+import type { AccessDetail, AccessUser, CardChoice, CardDetail, CardThemeDef, Channel, GuildDetail, LogCategoryDef, Settings } from "../src/types.js";
 
 const USER = { id: "100000000000000001", username: "mchdf", global_name: "MCHDF", avatar: null };
 const BOT_TOKEN = "mock-bot-token-mock-bot-token-mock";
@@ -100,14 +100,38 @@ const settings: Settings = {
 };
 
 const GUILD_ID = "300000000000000001";
-const detail = (): GuildDetail => ({
+/** 다른 사람이 소유하고, 나는 접근 권한만 받은 서버. 설정 값은 위 서버와 함께 쓴다. */
+const SHARED_ID = "300000000000000003";
+const detail = (id: string): GuildDetail => ({
+  viewer: { owner: id === GUILD_ID },
   guild: {
-    id: GUILD_ID, name: "카운터온라인", iconUrl: null, memberCount: 1284, onlineCount: 312,
+    id, name: id === GUILD_ID ? "카운터온라인" : "남의 서버", iconUrl: null, memberCount: 1284, onlineCount: 312,
     textChannelCount: 8, voiceChannelCount: 4, roleCount: 17, boostCount: 9, boostTier: 2,
     createdAt: "2019-03-14T09:00:00Z", botJoinedAt: "2021-08-02T12:30:00Z",
   },
   channels, settings, logCategories,
 });
+
+// ------------------------------------------------------------------ 접근 권한
+
+const person = (id: string, name: string, username: string, inServer = true): AccessUser => ({ id, name, username, avatarUrl: null, inServer });
+const members = [
+  person("400000000000000001", "별빛고양이", "starcat"),
+  person("400000000000000002", "별사탕", "candy_star"),
+  person("400000000000000003", "운영진 하루", "haru"),
+  person("400000000000000004", "MomoDev", "momo.dev"),
+];
+const access: AccessDetail = {
+  roles: [
+    { id: "501", name: "관리자", color: "#ED4245" },
+    { id: "502", name: "운영진", color: "#3498DB" },
+    { id: "503", name: "인증됨", color: null },
+  ],
+  roleIds: ["502"],
+  users: [members[2], person("400000000000000009", "떠난 사람", "gone", false)],
+  maxRoles: 20,
+  maxUsers: 50,
+};
 
 // ------------------------------------------------------------------ XP 카드 (개인 설정)
 
@@ -220,7 +244,10 @@ bot.get("/api/meta", (_req, res) => {
   res.json({ name: "MCBOT", avatarUrl: "", inviteUrl: "https://discord.com/oauth2/authorize?client_id=0&scope=bot", guildCount: 42 });
 });
 bot.get("/api/users/:id/guilds", (req, res) => {
-  res.json(req.params.id === USER.id ? [{ id: GUILD_ID, name: "카운터온라인", iconUrl: null, memberCount: 1284 }] : []);
+  res.json(req.params.id === USER.id ? [
+    { id: GUILD_ID, name: "카운터온라인", iconUrl: null, memberCount: 1284, owner: true },
+    { id: SHARED_ID, name: "남의 서버", iconUrl: null, memberCount: 87, owner: false },
+  ] : []);
 });
 bot.get("/api/users/:id/card", (_req, res) => res.json(cardDetail()));
 bot.put("/api/users/:id/card", (req, res) => {
@@ -243,13 +270,32 @@ bot.get("/api/users/:id/card/preview", (req, res) => {
   res.type("image/png").send(mockCardPng(choice));
 });
 bot.use("/api/guilds/:id", (req, res, next) => {
-  if (req.params.id !== GUILD_ID) {
+  if (req.params.id !== GUILD_ID && req.params.id !== SHARED_ID) {
     res.status(404).json({ error: "guild_not_found", message: "봇이 이 서버에 없어요.", problems: [] });
     return;
   }
   next();
 });
-bot.get("/api/guilds/:id", (_req, res) => res.json(detail()));
+bot.get("/api/guilds/:id", (req, res) => res.json(detail(req.params.id)));
+bot.use(["/api/guilds/:id/access", "/api/guilds/:id/members"], (req, res, next) => {
+  if (req.params.id !== GUILD_ID) {
+    res.status(403).json({ error: "not_owner", message: "접근 권한은 서버 소유자만 관리할 수 있어요.", problems: [] });
+    return;
+  }
+  next();
+});
+bot.get("/api/guilds/:id/access", (_req, res) => res.json(access));
+bot.put("/api/guilds/:id/access", (req, res) => {
+  const { roleIds, userIds } = req.body as { roleIds: string[]; userIds: string[] };
+  const known = new Map([...members, ...access.users].map((user) => [user.id, user]));
+  access.roleIds = access.roles.map((role) => role.id).filter((id) => roleIds.includes(id));
+  access.users = userIds.flatMap((id) => known.get(id) ?? []).sort((a, b) => a.name.localeCompare(b.name));
+  res.json(access);
+});
+bot.get("/api/guilds/:id/members", (req, res) => {
+  const query = String(req.query.q).toLowerCase();
+  res.json(members.filter((user) => user.id === query || [user.name, user.username].some((name) => name.toLowerCase().startsWith(query))));
+});
 bot.put("/api/guilds/:id/log", (req, res) => {
   const next = req.body as Settings["log"];
   const problems: string[] = [];
@@ -297,7 +343,7 @@ discord.get("/users/@me/guilds", (_req, res) =>
   res.json([
     { id: GUILD_ID, name: "카운터온라인", icon: null, owner: true },
     { id: "300000000000000002", name: "친구들 서버", icon: null, owner: true },
-    { id: "300000000000000003", name: "남의 서버", icon: null, owner: false },
+    { id: SHARED_ID, name: "남의 서버", icon: null, owner: false },
   ]),
 );
 discord.listen(DISCORD_PORT, "127.0.0.1");
