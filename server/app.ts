@@ -11,17 +11,21 @@ const STATE_COOKIE = "mcbot_oauth_state";
 /** 브라우저의 다른 사이트는 이 헤더를 붙여 보낼 수 없다 (CORS를 열지 않았으므로). 설정 변경 요청의 CSRF 방지용 */
 const CSRF_HEADER = "x-mcbot-request";
 const SNOWFLAKE = /^[0-9]{1,20}$/;
-const SETTINGS = new Set(["log", "count-channel", "info-others"]);
+const SETTINGS = new Set(["log", "count-channel", "info-others", "access"]);
 /** XP 카드 미리보기는 봇이 그때그때 그리므로, 한 사용자가 1분에 요청할 수 있는 횟수를 둔다. */
 const PREVIEWS_PER_MINUTE = 90;
+/** 멤버 찾기는 봇이 Discord에 물어보는데, 그 요청 한도를 봇의 다른 기능과 함께 쓴다. */
+const SEARCHES_PER_MINUTE = 40;
 /** 소유한 서버 목록을 Discord에 다시 묻지 않는 시간. Discord 요청 제한에 걸리지 않게 함 */
 const GUILD_CACHE_MS = 30_000;
 
-interface OwnedBotGuild {
+interface ManagedBotGuild {
   id: string;
   name: string;
   iconUrl: string | null;
   memberCount: number;
+  /** 접근 권한 기능이 없는 예전 봇은 보내지 않는다. 그런 봇은 소유한 서버만 알려 준다. */
+  owner?: boolean;
 }
 
 type AuthedRequest = Request & { session: Session };
@@ -33,7 +37,8 @@ export function createApp(config: Config) {
   const bot = new Bot(config);
   const secure = config.publicUrl.startsWith("https://");
   const guildCache = new Map<string, { at: number; guilds: DiscordGuild[] }>();
-  const previewCounts = new Map<string, { since: number; count: number }>();
+  const previewLimit = perMinute(PREVIEWS_PER_MINUTE);
+  const searchLimit = perMinute(SEARCHES_PER_MINUTE);
 
   app.disable("x-powered-by");
   // 리버스 프록시(nginx 등) 한 단계 뒤에서 동작
@@ -174,10 +179,10 @@ export function createApp(config: Config) {
     });
   });
 
-  /** 소유한 서버 목록. 봇이 있는 서버는 관리할 수 있고, 없는 서버는 초대 링크를 보여 준다. */
+  /** 소유했거나 접근 권한을 받은 서버 목록. 소유한 서버 중 봇이 없는 서버는 초대 링크를 보여 준다. */
   app.get("/api/servers", requireSession, async (req, res) => {
     const { session } = req as AuthedRequest;
-    const [owned, managed] = await Promise.all([discordOwnedGuilds(session), bot.ownedGuilds(session.userId)]);
+    const [owned, managed] = await Promise.all([discordOwnedGuilds(session), bot.managedGuilds(session.userId)]);
     if (owned === null) {
       clearSession(res);
       res.status(401).json({ error: "unauthenticated", message: "로그인이 만료됐어요. 다시 로그인해 주세요.", problems: [] });
@@ -187,13 +192,13 @@ export function createApp(config: Config) {
       res.status(managed.status).json(managed.body);
       return;
     }
-    const botGuilds = new Map((managed.body as OwnedBotGuild[]).map((guild) => [guild.id, guild]));
+    const botGuilds = new Map((managed.body as ManagedBotGuild[]).map((guild) => [guild.id, guild]));
     const servers = [
       // 봇이 아는 서버가 기준. Discord 목록은 30초 늦을 수 있음
-      ...[...botGuilds.values()].map((guild) => ({ ...guild, botPresent: true })),
+      ...[...botGuilds.values()].map((guild) => ({ ...guild, owner: guild.owner !== false, botPresent: true })),
       ...owned
         .filter((guild) => !botGuilds.has(guild.id))
-        .map((guild) => ({ ...guild, memberCount: null, botPresent: false })),
+        .map((guild) => ({ ...guild, memberCount: null, owner: true, botPresent: false })),
     ];
     res.json({ servers });
   });
@@ -205,8 +210,41 @@ export function createApp(config: Config) {
       res.status(404).json({ error: "guild_not_found", message: "서버를 찾을 수 없어요.", problems: [] });
       return;
     }
-    // 소유자인지는 봇이 직접 확인한다.
+    // 볼 권한이 있는지는 봇이 직접 확인한다.
     const result = await bot.guild(id, session.userId);
+    res.status(result.status).json(result.body);
+  });
+
+  app.get("/api/servers/:id/access", requireSession, async (req, res) => {
+    const { session } = req as AuthedRequest;
+    const id = String(req.params.id);
+    if (!SNOWFLAKE.test(id)) {
+      res.status(404).json({ error: "guild_not_found", message: "서버를 찾을 수 없어요.", problems: [] });
+      return;
+    }
+    const result = await bot.access(id, session.userId);
+    res.status(result.status).json(result.body);
+  });
+
+  app.get("/api/servers/:id/members", requireSession, async (req, res) => {
+    const { session } = req as AuthedRequest;
+    const id = String(req.params.id);
+    if (!SNOWFLAKE.test(id)) {
+      res.status(404).json({ error: "guild_not_found", message: "서버를 찾을 수 없어요.", problems: [] });
+      return;
+    }
+    const query = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    if (!query || query.length > 32) {
+      res.status(400).json({ error: "bad_request", message: "검색어는 1~32자로 입력해 주세요.", problems: [] });
+      return;
+    }
+    const wait = searchLimit(session.userId);
+    if (wait > 0) {
+      res.setHeader("Retry-After", String(wait));
+      res.status(429).json({ error: "too_many_requests", message: "너무 자주 찾았어요. 잠시 후 다시 시도해 주세요.", problems: [] });
+      return;
+    }
+    const result = await bot.searchMembers(id, session.userId, query);
     res.status(result.status).json(result.body);
   });
 
@@ -250,15 +288,9 @@ export function createApp(config: Config) {
       query.set(name, value);
     }
 
-    const now = Date.now();
-    let window = previewCounts.get(session.userId);
-    if (!window || now - window.since >= 60_000) {
-      window = { since: now, count: 0 };
-      previewCounts.set(session.userId, window);
-      if (previewCounts.size > 5000) previewCounts.delete(previewCounts.keys().next().value!);
-    }
-    if (++window.count > PREVIEWS_PER_MINUTE) {
-      res.setHeader("Retry-After", String(Math.ceil((window.since + 60_000 - now) / 1000)));
+    const wait = previewLimit(session.userId);
+    if (wait > 0) {
+      res.setHeader("Retry-After", String(wait));
       res.status(429).json({ error: "too_many_requests", message: "미리보기를 너무 자주 요청했어요. 잠시 후 다시 시도해 주세요.", problems: [] });
       return;
     }
@@ -281,7 +313,7 @@ export function createApp(config: Config) {
 
   /**
    * 주소를 직접 입력해 들어오는 경우의 확인.
-   * 로그인하지 않았으면 첫 화면으로, 소유하지 않은 서버(또는 봇이 없는 서버)면 서버 목록으로 돌려보낸다.
+   * 로그인하지 않았으면 첫 화면으로, 볼 권한이 없는 서버(또는 봇이 없는 서버)면 서버 목록으로 돌려보낸다.
    * 화면(src/)과 API도 같은 확인을 하므로 여기를 지나쳐도 설정은 보이지 않는다.
    */
   app.get(["/servers", "/servers/*rest"], async (req, res, next) => {
@@ -292,11 +324,11 @@ export function createApp(config: Config) {
     }
     const guildId = req.path.split("/")[2];
     if (guildId) {
-      const managed = SNOWFLAKE.test(guildId) ? await bot.ownedGuilds(session.userId) : null;
+      const managed = SNOWFLAKE.test(guildId) ? await bot.managedGuilds(session.userId) : null;
       // 봇에 연결하지 못했을 때는 화면이 오류를 안내하도록 그대로 보낸다.
       const reachable = managed?.status === 200;
-      const owns = reachable && (managed.body as OwnedBotGuild[]).some((guild) => guild.id === guildId);
-      if (!managed || (reachable && !owns)) {
+      const allowed = reachable && (managed.body as ManagedBotGuild[]).some((guild) => guild.id === guildId);
+      if (!managed || (reachable && !allowed)) {
         res.redirect("/servers");
         return;
       }
@@ -334,6 +366,21 @@ export function createApp(config: Config) {
   });
 
   return app;
+}
+
+/** 한 사용자가 1분에 max번까지만 하게 한다. 돌려주는 값은 더 기다려야 하는 초이고, 0이면 해도 된다. */
+function perMinute(max: number): (userId: string) => number {
+  const windows = new Map<string, { since: number; count: number }>();
+  return (userId) => {
+    const now = Date.now();
+    let window = windows.get(userId);
+    if (!window || now - window.since >= 60_000) {
+      window = { since: now, count: 0 };
+      windows.set(userId, window);
+      if (windows.size > 5000) windows.delete(windows.keys().next().value!);
+    }
+    return ++window.count > max ? Math.ceil((window.since + 60_000 - now) / 1000) : 0;
+  };
 }
 
 function sameText(a: string, b: string): boolean {
