@@ -296,7 +296,7 @@ function ButtonEditor(props: {
               {open === index && (
                 <div className="ticket-button-body" id={id}>
                   {canToggle && (
-                    <div className="field">
+                    <div className="field-row">
                       <Switch label="버튼 사용" checked={button.enabled !== false} onChange={(enabled) => change(index, { enabled })} />
                       <p className="hint">
                         끄면 안내문에 흐리게 남고 누를 수 없어요. 이 버튼으로 이미 연 티켓은 그대로 쓸 수 있어요.
