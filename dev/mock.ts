@@ -107,7 +107,7 @@ const ADMIN_ID = "300000000000000004";
 const GUILD_NAMES: Record<string, string> = { [GUILD_ID]: "카운터온라인", [SHARED_ID]: "남의 서버", [ADMIN_ID]: "운영 돕는 서버" };
 const detail = (id: string): GuildDetail => ({
   viewer: { owner: id === GUILD_ID, administrator: id !== SHARED_ID },
-  features: ["ticket"],
+  features: ["ticket", "ticket-button-toggle"],
   guild: {
     id, name: GUILD_NAMES[id], iconUrl: null, memberCount: 1284, onlineCount: 312,
     textChannelCount: 8, voiceChannelCount: 4, roleCount: 17, boostCount: 9, boostTier: 2,
@@ -147,8 +147,8 @@ const ticket: TicketDetail = {
     panelTitle: "카운터온라인 문의",
     panelDescription: "도움이 필요하면 아래 버튼을 눌러 주세요.\n\n**[ 유의사항 ]**\n- 문의 내용에 맞는 버튼을 골라 주세요.",
     buttons: [
-      { id: "1", label: "일반 문의", emoji: "📩", ticketTitle: "문의 티켓을 열었어요", ticketMessage: "문의할 내용을 남겨 주세요.", mentionRoleIds: ["502"] },
-      { id: "2", label: "이용 정지 소명", emoji: "📝", ticketTitle: "소명 티켓을 열었어요", ticketMessage: "육하원칙에 맞게 적어 주세요.", mentionRoleIds: [] },
+      { id: "1", enabled: true, label: "일반 문의", emoji: "📩", ticketTitle: "문의 티켓을 열었어요", ticketMessage: "문의할 내용을 남겨 주세요.", mentionRoleIds: ["502"] },
+      { id: "2", enabled: false, label: "이용 정지 소명", emoji: "📝", ticketTitle: "소명 티켓을 열었어요", ticketMessage: "육하원칙에 맞게 적어 주세요.", mentionRoleIds: [] },
     ],
     categoryId: "203", logChannelId: "233", creatorRoleIds: [], staffRoleIds: ["501"],
   },
