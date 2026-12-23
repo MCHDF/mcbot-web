@@ -2,6 +2,8 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
 
 /** 로그인 쿠키에 담는 내용. 서버에 세션 저장소를 두지 않고 암호화한 쿠키 하나로 끝낸다. */
 export interface Session {
+  /** 로그인할 때마다 새로 정하는 값. 로그아웃한 세션을 구분하는 데 쓴다. 예전 쿠키에는 없음 */
+  sid?: string;
   userId: string;
   name: string;
   avatarUrl: string | null;

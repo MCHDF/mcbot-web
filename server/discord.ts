@@ -17,6 +17,7 @@ export interface Token {
   expiresInSeconds: number;
 }
 
+/** status는 Discord가 돌려준 HTTP 상태. 답을 받지 못했으면 0 */
 export class DiscordError extends Error {
   constructor(public readonly status: number, message: string) {
     super(message);
@@ -95,10 +96,23 @@ export class Discord {
       }));
   }
 
-  /** 로그아웃할 때 토큰을 없앤다. 실패해도 쿠키는 지우므로 조용히 넘어간다. */
-  async revoke(accessToken: string): Promise<void> {
+  /**
+   * 로그아웃할 때 토큰을 없앤다. 서버를 다시 켠 뒤에도 그 쿠키를 거부하려면 토큰이 실제로 철회돼 있어야 하므로,
+   * 실패하면 뒤에서 몇 번 더 시도한다. 첫 시도만 기다린다.
+   */
+  async revoke(accessToken: string, retryDelays: readonly number[] = [10_000, 60_000, 600_000]): Promise<void> {
+    if (await this.tryRevoke(accessToken)) return;
+    const [delay, ...rest] = retryDelays;
+    if (delay === undefined) {
+      console.error("로그아웃한 Discord 토큰을 철회하지 못했습니다.");
+      return;
+    }
+    setTimeout(() => void this.revoke(accessToken, rest), delay).unref();
+  }
+
+  private async tryRevoke(accessToken: string): Promise<boolean> {
     try {
-      await fetch(`${this.config.discordApiUrl}/oauth2/token/revoke`, {
+      const response = await fetch(`${this.config.discordApiUrl}/oauth2/token/revoke`, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({
@@ -108,19 +122,26 @@ export class Discord {
         }),
         signal: AbortSignal.timeout(5_000),
       });
+      return response.ok;
     } catch {
-      // 무시
+      return false;
     }
   }
 
   private async get<T>(path: string, accessToken: string): Promise<T> {
-    const response = await fetch(`${this.config.discordApiUrl}${path}`, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!response.ok) {
-      throw new DiscordError(response.status, "Discord에서 정보를 가져오지 못했어요.");
+    try {
+      const response = await fetch(`${this.config.discordApiUrl}${path}`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok) {
+        throw new DiscordError(response.status, "Discord에서 정보를 가져오지 못했어요.");
+      }
+      return (await response.json()) as T;
+    } catch (error) {
+      if (error instanceof DiscordError) throw error;
+      // 연결 실패, 시간 초과, 깨진 응답
+      throw new DiscordError(0, `Discord에 연결하지 못했어요. (${error instanceof Error ? error.message : error})`);
     }
-    return (await response.json()) as T;
   }
 }
