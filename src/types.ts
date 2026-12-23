@@ -126,7 +126,7 @@ export interface TicketSettings {
   categoryId: string | null;
   /** 대화 기록 스레드를 만들 채널. null이면 기록하지 않음 */
   logChannelId: string | null;
-  /** 티켓을 만들 수 있는 역할. 비어 있으면 모두 */
+  /** 티켓을 만들 수 있는 최소한의 역할. 더 높은 역할과 관리자도 만들 수 있고, 비어 있으면 모두 */
   creatorRoleIds: string[];
   /** 모든 티켓을 볼 수 있는 역할 */
   staffRoleIds: string[];
