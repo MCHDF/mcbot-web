@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../../api";
-import { channelLabel } from "../../components/ChannelSelect";
+import { channelLabel, UNKNOWN_CHANNEL } from "../../components/ChannelSelect";
 import { Switch } from "../../components/Chrome";
 import type { Settings } from "../../types";
 import type { SectionProps } from "../Guild";
@@ -62,8 +62,9 @@ export function Overview({ detail, onSaved, onUnauthorized }: SectionProps) {
     </Link>
   );
   const name = (id: string | null) => {
+    if (id === null) return null;
     const channel = channels.find((item) => item.id === id);
-    return channel ? channelLabel(channel) : null;
+    return channel ? channelLabel(channel) : UNKNOWN_CHANNEL;
   };
 
   const logLines = logCategories.map((category) => {
@@ -125,7 +126,7 @@ export function Overview({ detail, onSaved, onUnauthorized }: SectionProps) {
         <li>
           <Switch label="멤버 수 채널" hideLabel checked={countOn} busy={saving} onChange={toggleCount} />
           <span className="status-name">멤버 수 채널</span>
-          <span className="status-value">{countOn ? (countChannel ?? "채널을 찾을 수 없음") : "꺼짐"}</span>
+          <span className="status-value">{countOn ? countChannel : "꺼짐"}</span>
           {detailLink("count-channel", "멤버 수 채널")}
         </li>
         <li>

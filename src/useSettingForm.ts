@@ -25,11 +25,12 @@ export function useSettingForm<T, R = Settings>(options: {
   const [draft, setDraft] = useState<T>(saved);
   const [state, setState] = useState<SaveState>({ kind: "idle" });
   const savedKey = JSON.stringify(saved);
+  const [saves, setSaves] = useState(0);
 
-  // 저장된 값이 바뀌면(저장 직후 등) 초안을 거기에 맞춘다.
+  // 저장된 값이 바뀌면 초안을 거기에 맞춘다. 봇이 앞뒤 공백을 다듬어 저장된 값이 전과 같을 때도 맞추도록 저장 횟수도 본다.
   useEffect(() => {
     setDraft(JSON.parse(savedKey) as T);
-  }, [savedKey]);
+  }, [savedKey, saves]);
 
   const dirty = JSON.stringify(draft) !== savedKey;
 
@@ -51,6 +52,7 @@ export function useSettingForm<T, R = Settings>(options: {
     try {
       const result = await api.put<R>(options.path, options.toBody ? options.toBody(draft) : draft);
       options.onSaved(result);
+      setSaves((count) => count + 1);
       setState({ kind: "saved" });
     } catch (error) {
       const apiError = error instanceof ApiError ? error : new ApiError(0, "unknown", "저장하지 못했어요.", []);

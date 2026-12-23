@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import path from "node:path";
 import express, { type NextFunction, type Request, type Response } from "express";
-import { Bot } from "./bot.js";
+import { Bot, type BotResponse } from "./bot.js";
 import type { Config } from "./config.js";
 import { Discord, DiscordError, type DiscordGuild } from "./discord.js";
 import { cookie, parseCookies, Sealer, type Session } from "./session.js";
@@ -11,11 +11,13 @@ const STATE_COOKIE = "mcbot_oauth_state";
 /** 브라우저의 다른 사이트는 이 헤더를 붙여 보낼 수 없다 (CORS를 열지 않았으므로). 설정 변경 요청의 CSRF 방지용 */
 const CSRF_HEADER = "x-mcbot-request";
 const SNOWFLAKE = /^[0-9]{1,20}$/;
-const SETTINGS = new Set(["log", "count-channel", "info-others", "access"]);
+const SETTINGS = new Set(["log", "count-channel", "info-others", "access", "ticket"]);
 /** XP 카드 미리보기는 봇이 그때그때 그리므로, 한 사용자가 1분에 요청할 수 있는 횟수를 둔다. */
 const PREVIEWS_PER_MINUTE = 90;
 /** 멤버 찾기는 봇이 Discord에 물어보는데, 그 요청 한도를 봇의 다른 기능과 함께 쓴다. */
 const SEARCHES_PER_MINUTE = 40;
+/** 안내문 올리기와 역할 만들기는 누를 때마다 Discord에 새로 만들어지므로 적게 둔다. */
+const CREATIONS_PER_MINUTE = 10;
 /** 소유한 서버 목록을 Discord에 다시 묻지 않는 시간. Discord 요청 제한에 걸리지 않게 함 */
 const GUILD_CACHE_MS = 30_000;
 
@@ -39,6 +41,7 @@ export function createApp(config: Config) {
   const guildCache = new Map<string, { at: number; guilds: DiscordGuild[] }>();
   const previewLimit = perMinute(PREVIEWS_PER_MINUTE);
   const searchLimit = perMinute(SEARCHES_PER_MINUTE);
+  const creationLimit = perMinute(CREATIONS_PER_MINUTE);
 
   app.disable("x-powered-by");
   // 리버스 프록시(nginx 등) 한 단계 뒤에서 동작
@@ -247,6 +250,41 @@ export function createApp(config: Config) {
     const result = await bot.searchMembers(id, session.userId, query);
     res.status(result.status).json(result.body);
   });
+
+  app.get("/api/servers/:id/ticket", requireSession, async (req, res) => {
+    const { session } = req as AuthedRequest;
+    const id = String(req.params.id);
+    if (!SNOWFLAKE.test(id)) {
+      res.status(404).json({ error: "guild_not_found", message: "서버를 찾을 수 없어요.", problems: [] });
+      return;
+    }
+    const result = await bot.ticket(id, session.userId);
+    res.status(result.status).json(result.body);
+  });
+
+  /** Discord에 무언가를 새로 만드는 요청 */
+  const creation = (create: (guildId: string, userId: string, body: unknown) => Promise<BotResponse>) =>
+    async (req: Request, res: Response) => {
+      const { session } = req as AuthedRequest;
+      const id = String(req.params.id);
+      if (!SNOWFLAKE.test(id)) {
+        res.status(404).json({ error: "guild_not_found", message: "서버를 찾을 수 없어요.", problems: [] });
+        return;
+      }
+      const wait = creationLimit(session.userId);
+      if (wait > 0) {
+        res.setHeader("Retry-After", String(wait));
+        res.status(429).json({ error: "too_many_requests", message: "너무 자주 요청했어요. 잠시 후 다시 시도해 주세요.", problems: [] });
+        return;
+      }
+      const result = await create(id, session.userId, req.body ?? {});
+      res.status(result.status).json(result.body);
+    };
+
+  app.post("/api/servers/:id/ticket/panel", requireSession, requireCsrfHeader,
+    creation((id, userId, body) => bot.postTicketPanel(id, userId, body)));
+  app.post("/api/servers/:id/roles", requireSession, requireCsrfHeader,
+    creation((id, userId, body) => bot.createRole(id, userId, body)));
 
   app.put("/api/servers/:id/:setting", requireSession, requireCsrfHeader, async (req, res) => {
     const { session } = req as AuthedRequest;

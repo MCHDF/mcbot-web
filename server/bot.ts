@@ -46,6 +46,20 @@ export class Bot {
     return this.request("GET", `/api/guilds/${guildId}/members?${new URLSearchParams({ q: query })}`, userId);
   }
 
+  ticket(guildId: string, userId: string): Promise<BotResponse> {
+    return this.request("GET", `/api/guilds/${guildId}/ticket`, userId);
+  }
+
+  /** 저장된 설정으로 티켓 안내문을 채널에 올린다. */
+  postTicketPanel(guildId: string, userId: string, body: unknown): Promise<BotResponse> {
+    return this.request("POST", `/api/guilds/${guildId}/ticket/panel`, userId, body);
+  }
+
+  /** 권한이 없는 새 역할을 만든다. */
+  createRole(guildId: string, userId: string, body: unknown): Promise<BotResponse> {
+    return this.request("POST", `/api/guilds/${guildId}/roles`, userId, body);
+  }
+
   updateSetting(guildId: string, setting: string, userId: string, body: unknown): Promise<BotResponse> {
     return this.request("PUT", `/api/guilds/${guildId}/${setting}`, userId, body);
   }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, ApiError } from "../../api";
+import { RoleSelect } from "../../components/RoleSelect";
 import { SaveBar } from "../../components/SaveBar";
 import type { AccessDetail, AccessUser } from "../../types";
 import { useSettingForm } from "../../useSettingForm";
@@ -66,56 +67,23 @@ function AccessForm(props: { guildId: string; path: string; access: AccessDetail
     onUnauthorized: props.onUnauthorized,
   });
   const { draft } = form;
-  // 고른 순서와 상관없이 Discord의 역할 순서로 보여 준다. 되돌려 놓으면 바뀐 것이 없는 상태가 되게 하는 역할도 한다.
-  const setRoles = (ids: string[]) =>
-    form.update({ ...draft, roleIds: access.roles.map((role) => role.id).filter((id) => ids.includes(id)) });
   const setUsers = (users: AccessUser[]) => {
     const order = new Map(access.users.map((user, index) => [user.id, index]));
     const at = (user: AccessUser) => order.get(user.id) ?? Number.MAX_SAFE_INTEGER;
     form.update({ ...draft, users: [...users].sort((a, b) => at(a) - at(b)) });
   };
-  const selected = access.roles.filter((role) => draft.roleIds.includes(role.id));
 
   return (
     <>
       <div className="field">
         <label htmlFor="access-role">역할</label>
-        {selected.length > 0 && (
-          <ul className="chips">
-            {selected.map((role) => (
-              <li key={role.id}>
-                <span className="role-dot" style={{ background: role.color ?? undefined }} aria-hidden="true" />
-                {role.name}
-                <button
-                  type="button"
-                  aria-label={`${role.name} 역할 빼기`}
-                  onClick={() => setRoles(draft.roleIds.filter((id) => id !== role.id))}
-                >
-                  ×
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {draft.roleIds.length < access.maxRoles ? (
-          <select
-            id="access-role"
-            className="select"
-            value=""
-            onChange={(event) => event.target.value && setRoles([...draft.roleIds, event.target.value])}
-          >
-            <option value="">역할 추가…</option>
-            {access.roles
-              .filter((role) => !draft.roleIds.includes(role.id))
-              .map((role) => (
-                <option key={role.id} value={role.id}>
-                  {role.name}
-                </option>
-              ))}
-          </select>
-        ) : (
-          <p className="hint">{access.maxRoles}개까지 고를 수 있어요.</p>
-        )}
+        <RoleSelect
+          id="access-role"
+          roles={access.roles}
+          value={draft.roleIds}
+          max={access.maxRoles}
+          onChange={(roleIds) => form.update({ ...draft, roleIds })}
+        />
         <p className="hint">
           이 역할을 가진 멤버는 모두 설정을 바꿀 수 있어요. Discord에서 이 역할을 줄 수 있는 운영진은 다른 사람에게 접근 권한도 줄 수
           있게 되니, 역할을 신중하게 골라 주세요.

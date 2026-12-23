@@ -9,6 +9,7 @@ import { CountChannelSection } from "./sections/CountChannelSection";
 import { InfoSection } from "./sections/InfoSection";
 import { LogSection } from "./sections/LogSection";
 import { Overview } from "./sections/Overview";
+import { TicketSection } from "./sections/TicketSection";
 
 export interface SectionProps {
   detail: GuildDetail;
@@ -85,6 +86,7 @@ export function Guild() {
 
   const base = `/servers/${guildId}`;
   const isOwner = detail?.viewer?.owner === true;
+  const hasTicket = detail?.features?.includes("ticket") === true;
   const section: SectionProps | null = detail && { detail, onSaved, onUnauthorized: turnAway };
 
   return (
@@ -107,6 +109,7 @@ export function Guild() {
           <NavLink to={`${base}/log`}>로그</NavLink>
           <NavLink to={`${base}/count-channel`}>멤버 수 채널</NavLink>
           <NavLink to={`${base}/info`}>/info 공개 범위</NavLink>
+          {hasTicket && <NavLink to={`${base}/ticket`}>티켓</NavLink>}
           {isOwner && <NavLink to={`${base}/access`}>접근 권한</NavLink>}
         </nav>
         <main className="guild-main">
@@ -120,6 +123,7 @@ export function Guild() {
               <Route path="log" element={<LogSection {...section} />} />
               <Route path="count-channel" element={<CountChannelSection {...section} />} />
               <Route path="info" element={<InfoSection {...section} />} />
+              {hasTicket && <Route path="ticket" element={<TicketSection {...section} />} />}
               {isOwner && <Route path="access" element={<AccessSection {...section} />} />}
               <Route path="*" element={<Navigate to={base} replace />} />
             </Routes>
