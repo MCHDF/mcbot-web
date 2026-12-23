@@ -102,16 +102,19 @@ const settings: Settings = {
 const GUILD_ID = "300000000000000001";
 /** 다른 사람이 소유하고, 나는 접근 권한만 받은 서버. 설정 값은 위 서버와 함께 쓴다. */
 const SHARED_ID = "300000000000000003";
+/** 다른 사람이 소유하고, 나는 관리자인 서버. 설정 값은 위 서버와 함께 쓴다. */
+const ADMIN_ID = "300000000000000004";
+const GUILD_NAMES: Record<string, string> = { [GUILD_ID]: "카운터온라인", [SHARED_ID]: "남의 서버", [ADMIN_ID]: "운영 돕는 서버" };
 const detail = (id: string): GuildDetail => ({
-  viewer: { owner: id === GUILD_ID, administrator: id === GUILD_ID },
+  viewer: { owner: id === GUILD_ID, administrator: id !== SHARED_ID },
   features: ["ticket"],
   guild: {
-    id, name: id === GUILD_ID ? "카운터온라인" : "남의 서버", iconUrl: null, memberCount: 1284, onlineCount: 312,
+    id, name: GUILD_NAMES[id], iconUrl: null, memberCount: 1284, onlineCount: 312,
     textChannelCount: 8, voiceChannelCount: 4, roleCount: 17, boostCount: 9, boostTier: 2,
     createdAt: "2019-03-14T09:00:00Z", botJoinedAt: "2021-08-02T12:30:00Z",
   },
   // 권한만 받은 서버에서는 '운영' 카테고리를 볼 수 없는 것으로 한다.
-  channels: id === GUILD_ID ? channels : channels.filter((item) => item.id !== "203" && item.parentId !== "203"),
+  channels: id !== SHARED_ID ? channels : channels.filter((item) => item.id !== "203" && item.parentId !== "203"),
   settings, logCategories,
 });
 
@@ -273,8 +276,12 @@ bot.get("/api/meta", (_req, res) => {
 });
 bot.get("/api/users/:id/guilds", (req, res) => {
   res.json(req.params.id === USER.id ? [
-    { id: GUILD_ID, name: "카운터온라인", iconUrl: null, memberCount: 1284, owner: true },
-    { id: SHARED_ID, name: "남의 서버", iconUrl: null, memberCount: 87, owner: false },
+    { id: GUILD_ID, name: "카운터온라인", iconUrl: null, memberCount: 1284, owner: true, administrator: true },
+    { id: SHARED_ID, name: "남의 서버", iconUrl: null, memberCount: 87, owner: false, administrator: false },
+    // 봇처럼, 웹이 확인해 달라고 한 서버만 관리자인지 본다.
+    ...(String(req.query.administrator ?? "").split(",").includes(ADMIN_ID)
+      ? [{ id: ADMIN_ID, name: GUILD_NAMES[ADMIN_ID], iconUrl: null, memberCount: 412, owner: false, administrator: true }]
+      : []),
   ] : []);
 });
 bot.get("/api/users/:id/card", (_req, res) => res.json(cardDetail()));
@@ -298,7 +305,7 @@ bot.get("/api/users/:id/card/preview", (req, res) => {
   res.type("image/png").send(mockCardPng(choice));
 });
 bot.use("/api/guilds/:id", (req, res, next) => {
-  if (req.params.id !== GUILD_ID && req.params.id !== SHARED_ID) {
+  if (!GUILD_NAMES[req.params.id]) {
     res.status(404).json({ error: "guild_not_found", message: "봇이 이 서버에 없어요.", problems: [] });
     return;
   }
@@ -400,7 +407,8 @@ discord.get("/users/@me/guilds", (_req, res) =>
   res.json([
     { id: GUILD_ID, name: "카운터온라인", icon: null, owner: true },
     { id: "300000000000000002", name: "친구들 서버", icon: null, owner: true },
-    { id: SHARED_ID, name: "남의 서버", icon: null, owner: false },
+    { id: SHARED_ID, name: "남의 서버", icon: null, owner: false, permissions: "0" },
+    { id: ADMIN_ID, name: GUILD_NAMES[ADMIN_ID], icon: null, owner: false, permissions: "8" },
   ]),
 );
 discord.listen(DISCORD_PORT, "127.0.0.1");
