@@ -57,6 +57,9 @@ export function TicketSection(props: SectionProps) {
   );
 }
 
+/** 함께 허용되는 역할 중 이름을 보여 줄 수 */
+const SHOWN_ROLES = 5;
+
 /** 응답을 기다리는 사이 다른 요청이 바꾼 값을 되돌리지 않도록, 일부만 바꿀 때는 함수로 지금 값에 더한다. */
 type OnTicket = (change: (ticket: TicketDetail) => TicketDetail) => void;
 
@@ -141,7 +144,7 @@ function TicketForm(props: SectionProps & { path: string; ticket: TicketDetail; 
               max={limits.roles}
               onChange={(creatorRoleIds) => set({ creatorRoleIds })}
             />
-            <p className="hint">고르지 않으면 서버의 모든 멤버가 만들 수 있어요.</p>
+            <p className="hint">{creatorHint(roles, draft.creatorRoleIds)}</p>
             <RoleCreator
               {...roleTools}
               id="ticket-creators-new"
@@ -202,6 +205,19 @@ function TicketForm(props: SectionProps & { path: string; ticket: TicketDetail; 
       <SaveBar dirty={form.dirty} state={form.state} onSave={() => void form.save()} onReset={form.reset} />
     </>
   );
+}
+
+/** 고른 역할은 최소한의 역할이다. 봇은 그중 가장 낮은 것보다 위에 있는 역할과 관리자도 티켓을 만들 수 있게 한다. */
+function creatorHint(roles: TicketRole[], creatorRoleIds: string[]): string {
+  // roles는 Discord 순서(높은 역할부터)이므로, 마지막으로 고른 것이 가장 낮은 역할이다.
+  const lowest = roles.reduce((last, role, index) => (creatorRoleIds.includes(role.id) ? index : last), -1);
+  if (lowest < 0) return "고르지 않으면 서버의 모든 멤버가 만들 수 있어요.";
+  const higher = roles.slice(0, lowest).filter((role) => !creatorRoleIds.includes(role.id));
+  const rule = "Discord 역할 목록에서 고른 역할보다 위에 있는 역할과 서버 관리자도 만들 수 있어요.";
+  if (higher.length === 0) return rule;
+  const names = higher.slice(0, SHOWN_ROLES).map((role) => role.name).join(", ");
+  const rest = higher.length - SHOWN_ROLES;
+  return `${rule} 함께 허용되는 역할: ${names}${rest > 0 ? ` 외 ${rest}개` : ""}`;
 }
 
 type RoleTools = Pick<Parameters<typeof RoleCreator>[0], "guildId" | "canCreate" | "onUnauthorized" | "onCreated">;
