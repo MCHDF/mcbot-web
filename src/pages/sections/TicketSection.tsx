@@ -51,19 +51,22 @@ export function TicketSection(props: SectionProps) {
           티켓 설정을 불러오는 중…
         </div>
       ) : (
-        <TicketForm {...props} path={path} ticket={ticket} onTicket={setTicket} />
+        <TicketForm {...props} path={path} ticket={ticket} onTicket={(change) => setTicket((current) => current && change(current))} />
       )}
     </>
   );
 }
 
-function TicketForm(props: SectionProps & { path: string; ticket: TicketDetail; onTicket: (ticket: TicketDetail) => void }) {
+/** 응답을 기다리는 사이 다른 요청이 바꾼 값을 되돌리지 않도록, 일부만 바꿀 때는 함수로 지금 값에 더한다. */
+type OnTicket = (change: (ticket: TicketDetail) => TicketDetail) => void;
+
+function TicketForm(props: SectionProps & { path: string; ticket: TicketDetail; onTicket: OnTicket }) {
   const { detail, path, ticket, onTicket, onUnauthorized } = props;
   const { limits, roles } = ticket;
   const form = useSettingForm<TicketSettings, TicketDetail>({
     path,
     saved: ticket.settings,
-    onSaved: onTicket,
+    onSaved: (result) => onTicket(() => result),
     onUnauthorized,
   });
   const { draft } = form;
@@ -72,126 +75,129 @@ function TicketForm(props: SectionProps & { path: string; ticket: TicketDetail; 
     guildId: detail.guild.id,
     canCreate: ticket.canCreateRoles,
     onUnauthorized,
-    onCreated: (role: TicketRole) => onTicket({ ...ticket, roles: [...roles, role] }),
+    onCreated: (role: TicketRole) =>
+      onTicket((current) => (current.roles.some((item) => item.id === role.id) ? current : { ...current, roles: [...current.roles, role] })),
   };
 
   return (
     <>
-      <div className="field-row">
-        <Switch label="티켓 사용" checked={draft.enabled} onChange={(enabled) => set({ enabled })} />
-        <p className="hint">끄면 새 티켓을 만들 수 없어요. 이미 열린 티켓은 그대로 쓸 수 있어요.</p>
-      </div>
-      {ticket.notice && (
-        <p className="warning" role="status">
-          {ticket.notice}
-        </p>
-      )}
-
-      <section className="ticket-part" aria-labelledby="ticket-panel">
-        <h2 id="ticket-panel">안내문</h2>
-        <div className="field">
-          <label htmlFor="ticket-panel-title">제목</label>
-          <input
-            id="ticket-panel-title"
-            className="input wide"
-            value={draft.panelTitle}
-            maxLength={limits.title}
-            onChange={(event) => set({ panelTitle: event.target.value })}
-          />
+      {/* 저장이 끝나면 저장된 값으로 다시 맞추므로, 그동안 고친 것이 사라지지 않게 잠가 둔다. */}
+      <fieldset disabled={form.state.kind === "saving"}>
+        <div className="field-row">
+          <Switch label="티켓 사용" checked={draft.enabled} onChange={(enabled) => set({ enabled })} />
+          <p className="hint">끄면 새 티켓을 만들 수 없어요. 이미 열린 티켓은 그대로 쓸 수 있어요.</p>
         </div>
-        <div className="field">
-          <label htmlFor="ticket-panel-text">내용</label>
-          <TextArea id="ticket-panel-text" rows={7} max={limits.text} value={draft.panelDescription} onChange={(panelDescription) => set({ panelDescription })} />
-          <p className="hint">**굵게**, - 목록 같은 Discord 서식을 쓸 수 있어요. 미리 보기에는 서식이 적용되지 않아요.</p>
-        </div>
-        <Preview title={draft.panelTitle} text={draft.panelDescription}>
-          {draft.buttons.length > 0 && (
-            <div className="embed-buttons">
-              {draft.buttons.map((button, index) => (
-                <span key={index}>
-                  <ButtonFace button={button} />
-                </span>
-              ))}
-            </div>
-          )}
-        </Preview>
-      </section>
-
-      <ButtonEditor
-        buttons={draft.buttons}
-        ticket={ticket}
-        onChange={(buttons) => set({ buttons })}
-        roleTools={roleTools}
-      />
-
-      <section className="ticket-part" aria-labelledby="ticket-people">
-        <h2 id="ticket-people">역할</h2>
-        <div className="field">
-          <label htmlFor="ticket-creators">티켓을 만들 수 있는 역할</label>
-          <RoleSelect
-            id="ticket-creators"
-            roles={roles}
-            value={draft.creatorRoleIds}
-            max={limits.roles}
-            onChange={(creatorRoleIds) => set({ creatorRoleIds })}
-          />
-          <p className="hint">고르지 않으면 서버의 모든 멤버가 만들 수 있어요.</p>
-          <RoleCreator
-            {...roleTools}
-            id="ticket-creators-new"
-            onCreated={(role) => {
-              roleTools.onCreated(role);
-              if (draft.creatorRoleIds.length < limits.roles) set({ creatorRoleIds: [...draft.creatorRoleIds, role.id] });
-            }}
-          />
-        </div>
-        <div className="field">
-          <label htmlFor="ticket-staff">담당 역할</label>
-          <RoleSelect
-            id="ticket-staff"
-            roles={roles}
-            value={draft.staffRoleIds}
-            max={limits.roles}
-            onChange={(staffRoleIds) => set({ staffRoleIds })}
-          />
-          <p className="hint">
-            모든 티켓을 보고 답하고 닫을 수 있어요. 멘션은 하지 않아요. 고르지 않으면 서버 관리자와, 버튼마다 고른 멘션할 역할만
-            티켓을 볼 수 있어요.
+        {ticket.notice && (
+          <p className="warning" role="status">
+            {ticket.notice}
           </p>
-        </div>
-      </section>
+        )}
 
-      <section className="ticket-part" aria-labelledby="ticket-places">
-        <h2 id="ticket-places">채널</h2>
-        <div className="field">
-          <label htmlFor="ticket-category">티켓 채널을 만들 카테고리</label>
-          <ChannelSelect
-            id="ticket-category"
-            channels={detail.channels}
-            types={["CATEGORY"]}
-            value={draft.categoryId}
-            onChange={(categoryId) => set({ categoryId })}
-            emptyLabel="카테고리 없이 만들기"
-          />
-        </div>
-        <div className="field">
-          <label htmlFor="ticket-log">티켓 로그를 보관할 채널</label>
-          <ChannelSelect
-            id="ticket-log"
-            channels={detail.channels}
-            types={["TEXT"]}
-            value={draft.logChannelId}
-            onChange={(logChannelId) => set({ logChannelId })}
-            emptyLabel="보관하지 않음"
-          />
-          <p className="hint">
-            티켓마다 이 채널에 스레드를 만들어 대화를 옮겨 적어요. 티켓을 닫아도 스레드는 남아요. 이 채널을 볼 수 있는 사람은 모든
-            티켓의 내용을 볼 수 있으니, 담당자만 보는 채널을 고르세요. 바꾸면 새로 여는 티켓부터 적용돼요.
-          </p>
-        </div>
-      </section>
+        <section className="ticket-part" aria-labelledby="ticket-panel">
+          <h2 id="ticket-panel">안내문</h2>
+          <div className="field">
+            <label htmlFor="ticket-panel-title">제목</label>
+            <input
+              id="ticket-panel-title"
+              className="input wide"
+              value={draft.panelTitle}
+              maxLength={limits.title}
+              onChange={(event) => set({ panelTitle: event.target.value })}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="ticket-panel-text">내용</label>
+            <TextArea id="ticket-panel-text" rows={7} max={limits.text} value={draft.panelDescription} onChange={(panelDescription) => set({ panelDescription })} />
+            <p className="hint">**굵게**, - 목록 같은 Discord 서식을 쓸 수 있어요. 미리 보기에는 서식이 적용되지 않아요.</p>
+          </div>
+          <Preview title={draft.panelTitle} text={draft.panelDescription}>
+            {draft.buttons.length > 0 && (
+              <div className="embed-buttons">
+                {draft.buttons.map((button, index) => (
+                  <span key={index}>
+                    <ButtonFace button={button} />
+                  </span>
+                ))}
+              </div>
+            )}
+          </Preview>
+        </section>
 
-      <PanelPoster {...props} dirty={form.dirty} />
+        <ButtonEditor
+          buttons={draft.buttons}
+          ticket={ticket}
+          onChange={(buttons) => set({ buttons })}
+          roleTools={roleTools}
+        />
+
+        <section className="ticket-part" aria-labelledby="ticket-people">
+          <h2 id="ticket-people">역할</h2>
+          <div className="field">
+            <label htmlFor="ticket-creators">티켓을 만들 수 있는 역할</label>
+            <RoleSelect
+              id="ticket-creators"
+              roles={roles}
+              value={draft.creatorRoleIds}
+              max={limits.roles}
+              onChange={(creatorRoleIds) => set({ creatorRoleIds })}
+            />
+            <p className="hint">고르지 않으면 서버의 모든 멤버가 만들 수 있어요.</p>
+            <RoleCreator
+              {...roleTools}
+              id="ticket-creators-new"
+              onPick={(role) => {
+                if (draft.creatorRoleIds.length < limits.roles) set({ creatorRoleIds: [...draft.creatorRoleIds, role.id] });
+              }}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="ticket-staff">담당 역할</label>
+            <RoleSelect
+              id="ticket-staff"
+              roles={roles}
+              value={draft.staffRoleIds}
+              max={limits.roles}
+              onChange={(staffRoleIds) => set({ staffRoleIds })}
+            />
+            <p className="hint">
+              모든 티켓을 보고 답하고 닫을 수 있어요. 멘션은 하지 않아요. 고르지 않으면 서버 관리자와, 버튼마다 고른 멘션할 역할만
+              티켓을 볼 수 있어요.
+            </p>
+          </div>
+        </section>
+
+        <section className="ticket-part" aria-labelledby="ticket-places">
+          <h2 id="ticket-places">채널</h2>
+          <div className="field">
+            <label htmlFor="ticket-category">티켓 채널을 만들 카테고리</label>
+            <ChannelSelect
+              id="ticket-category"
+              channels={detail.channels}
+              types={["CATEGORY"]}
+              value={draft.categoryId}
+              onChange={(categoryId) => set({ categoryId })}
+              emptyLabel="카테고리 없이 만들기"
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="ticket-log">티켓 로그를 보관할 채널</label>
+            <ChannelSelect
+              id="ticket-log"
+              channels={detail.channels}
+              types={["TEXT"]}
+              value={draft.logChannelId}
+              onChange={(logChannelId) => set({ logChannelId })}
+              emptyLabel="보관하지 않음"
+            />
+            <p className="hint">
+              티켓마다 이 채널에 스레드를 만들어 대화를 옮겨 적어요. 티켓을 닫아도 스레드는 남아요. 이 채널을 볼 수 있는 사람은 모든
+              티켓의 내용을 볼 수 있으니, 담당자만 보는 채널을 고르세요. 바꾸면 새로 여는 티켓부터 적용돼요.
+            </p>
+          </div>
+        </section>
+
+        <PanelPoster {...props} dirty={form.dirty} />
+      </fieldset>
 
       <SaveBar dirty={form.dirty} state={form.state} onSave={() => void form.save()} onReset={form.reset} />
     </>
@@ -319,8 +325,7 @@ function ButtonEditor(props: {
                     <RoleCreator
                       {...roleTools}
                       id={`${id}-roles-new`}
-                      onCreated={(role) => {
-                        roleTools.onCreated(role);
+                      onPick={(role) => {
                         if (button.mentionRoleIds.length < limits.mentionRoles) change(index, { mentionRoleIds: [...button.mentionRoleIds, role.id] });
                       }}
                     />
@@ -343,7 +348,7 @@ function ButtonEditor(props: {
 }
 
 /** 저장된 안내문을 Discord 채널에 올린다. 올린 뒤에는 저장할 때마다 봇이 알아서 고친다. */
-function PanelPoster(props: SectionProps & { path: string; ticket: TicketDetail; onTicket: (ticket: TicketDetail) => void; dirty: boolean }) {
+function PanelPoster(props: SectionProps & { path: string; ticket: TicketDetail; onTicket: OnTicket; dirty: boolean }) {
   const { detail, path, ticket, onTicket, onUnauthorized, dirty } = props;
   const [channelId, setChannelId] = useState(ticket.panel?.channelId ?? null);
   const [state, setState] = useState<"idle" | "posting" | "posted" | ApiError>("idle");
@@ -357,7 +362,8 @@ function PanelPoster(props: SectionProps & { path: string; ticket: TicketDetail;
   const post = async () => {
     setState("posting");
     try {
-      onTicket(await api.post<TicketDetail>(`${path}/panel`, { channelId }));
+      const { panel, notice } = await api.post<TicketDetail>(`${path}/panel`, { channelId });
+      onTicket((current) => ({ ...current, panel, notice }));
       setState("posted");
     } catch (caught) {
       const error = caught instanceof ApiError ? caught : new ApiError(0, "unknown", "안내문을 올리지 못했어요.", []);
@@ -422,7 +428,10 @@ function RoleCreator(props: {
   id: string;
   guildId: string;
   canCreate: boolean;
+  /** 만든 역할을 고를 수 있는 목록에 더한다. */
   onCreated: (role: TicketRole) => void;
+  /** 만든 역할을 바로 고른다. */
+  onPick: (role: TicketRole) => void;
   onUnauthorized: (error: ApiError) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -430,8 +439,14 @@ function RoleCreator(props: {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   // 만드는 동안 다른 입력을 고쳤으면, 그 값에 역할을 더해야 한다.
-  const onCreated = useRef(props.onCreated);
-  onCreated.current = props.onCreated;
+  // 그 사이 이 버튼을 접거나 옮기거나 지웠으면 null이 되어, 역할은 목록에만 남는다.
+  const onPick = useRef<typeof props.onPick | null>(null);
+  useEffect(() => {
+    onPick.current = props.onPick;
+    return () => {
+      onPick.current = null;
+    };
+  });
 
   if (!open) {
     return (
@@ -450,7 +465,8 @@ function RoleCreator(props: {
     setError(null);
     try {
       const role = await api.post<TicketRole>(`/api/servers/${props.guildId}/roles`, { name: name.trim() });
-      onCreated.current(role);
+      props.onCreated(role);
+      onPick.current?.(role);
       setName("");
       setOpen(false);
     } catch (caught) {
