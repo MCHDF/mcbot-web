@@ -1,3 +1,4 @@
+import { AdminOnlyHint, isAdministrator } from "../../components/AdminOnly";
 import { channelLabel, ChannelSelect, UNKNOWN_CHANNEL } from "../../components/ChannelSelect";
 import { Switch } from "../../components/Chrome";
 import { SaveBar } from "../../components/SaveBar";
@@ -15,6 +16,7 @@ export function LogSection({ detail, onSaved, onUnauthorized }: SectionProps) {
     onUnauthorized,
   });
   const { draft } = form;
+  const editable = isAdministrator(detail);
   const setCategory = (key: string, next: LogCategorySettings) =>
     form.update({ ...draft, categories: { ...draft.categories, [key]: next } });
 
@@ -22,31 +24,34 @@ export function LogSection({ detail, onSaved, onUnauthorized }: SectionProps) {
     <>
       <h1>로그</h1>
       <p className="page-lead">서버에서 일어난 일을 채널에 기록합니다. 종류마다 따로 켜고 끌 수 있어요.</p>
+      {!editable && <AdminOnlyHint what="로그 설정은" />}
 
-      <div className="field">
-        <label htmlFor="log-default">기본 로그 채널</label>
-        <ChannelSelect
-          id="log-default"
-          channels={detail.channels}
-          types={["TEXT"]}
-          value={draft.defaultChannelId}
-          onChange={(defaultChannelId) => form.update({ ...draft, defaultChannelId })}
-          emptyLabel="정하지 않음"
-          flagMissing
-        />
-        <p className="hint">아래에서 채널을 따로 정하지 않은 로그는 모두 여기에 기록돼요.</p>
-      </div>
+      <fieldset disabled={!editable} className={editable ? undefined : "locked"}>
+        <div className="field">
+          <label htmlFor="log-default">기본 로그 채널</label>
+          <ChannelSelect
+            id="log-default"
+            channels={detail.channels}
+            types={["TEXT"]}
+            value={draft.defaultChannelId}
+            onChange={(defaultChannelId) => form.update({ ...draft, defaultChannelId })}
+            emptyLabel="정하지 않음"
+            flagMissing
+          />
+          <p className="hint">아래에서 채널을 따로 정하지 않은 로그는 모두 여기에 기록돼요.</p>
+        </div>
 
-      {detail.logCategories.map((category) => (
-        <CategoryEditor
-          key={category.key}
-          category={category}
-          channels={detail.channels}
-          defaultChannelId={draft.defaultChannelId}
-          value={draft.categories[category.key]}
-          onChange={(next) => setCategory(category.key, next)}
-        />
-      ))}
+        {detail.logCategories.map((category) => (
+          <CategoryEditor
+            key={category.key}
+            category={category}
+            channels={detail.channels}
+            defaultChannelId={draft.defaultChannelId}
+            value={draft.categories[category.key]}
+            onChange={(next) => setCategory(category.key, next)}
+          />
+        ))}
+      </fieldset>
 
       <SaveBar dirty={form.dirty} state={form.state} onSave={() => void form.save()} onReset={form.reset} />
     </>

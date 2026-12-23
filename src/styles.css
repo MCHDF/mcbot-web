@@ -229,7 +229,8 @@ h2 {
   outline-offset: 2px;
 }
 
-.switch.disabled {
+.switch.disabled,
+.locked .switch {
   cursor: default;
   opacity: 0.65;
 }

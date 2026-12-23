@@ -7,6 +7,8 @@ export function RoleSelect(props: {
   roles: AccessRole[];
   value: string[];
   max: number;
+  /** 고른 역할을 보여 주기만 할 때 */
+  disabled?: boolean;
   onChange: (roleIds: string[]) => void;
 }) {
   const { roles, value } = props;
@@ -22,9 +24,11 @@ export function RoleSelect(props: {
             <li key={role.id}>
               <span className="role-dot" style={{ background: role.color ?? undefined }} aria-hidden="true" />
               {role.name}
-              <button type="button" aria-label={`${role.name} 역할 빼기`} onClick={() => set(value.filter((id) => id !== role.id))}>
-                ×
-              </button>
+              {!props.disabled && (
+                <button type="button" aria-label={`${role.name} 역할 빼기`} onClick={() => set(value.filter((id) => id !== role.id))}>
+                  ×
+                </button>
+              )}
             </li>
           ))}
         </ul>
@@ -34,6 +38,7 @@ export function RoleSelect(props: {
           id={props.id}
           className="select"
           value=""
+          disabled={props.disabled}
           onChange={(event) => event.target.value && set([...value, event.target.value])}
         >
           <option value="">역할 추가…</option>

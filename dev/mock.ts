@@ -103,7 +103,7 @@ const GUILD_ID = "300000000000000001";
 /** 다른 사람이 소유하고, 나는 접근 권한만 받은 서버. 설정 값은 위 서버와 함께 쓴다. */
 const SHARED_ID = "300000000000000003";
 const detail = (id: string): GuildDetail => ({
-  viewer: { owner: id === GUILD_ID },
+  viewer: { owner: id === GUILD_ID, administrator: id === GUILD_ID },
   features: ["ticket"],
   guild: {
     id, name: id === GUILD_ID ? "카운터온라인" : "남의 서버", iconUrl: null, memberCount: 1284, onlineCount: 312,

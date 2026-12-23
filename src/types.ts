@@ -101,7 +101,11 @@ export interface GuildDetail {
   settings: Settings;
   logCategories: LogCategoryDef[];
   /** 지금 보고 있는 사람. 접근 권한 기능이 없는 예전 봇은 보내지 않는다. */
-  viewer?: { owner: boolean };
+  viewer?: {
+    owner: boolean;
+    /** 소유자이거나 관리자 권한이 있는지. 모든 설정을 바꿀 수 있던 예전 봇은 보내지 않는다. */
+    administrator?: boolean;
+  };
   /** 봇이 지원하는 기능. 예전 봇은 보내지 않는다. */
   features?: string[];
 }
