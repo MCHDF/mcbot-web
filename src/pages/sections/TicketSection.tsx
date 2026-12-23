@@ -134,6 +134,7 @@ function TicketForm(props: SectionProps & { path: string; ticket: TicketDetail; 
           onChange={(buttons) => set({ buttons })}
           roleTools={roleTools}
           administrator={administrator}
+          canToggle={detail.features?.includes("ticket-button-toggle") === true}
         />
 
         <section className="ticket-part" aria-labelledby="ticket-people">
@@ -235,8 +236,10 @@ function ButtonEditor(props: {
   onChange: (buttons: TicketButton[]) => void;
   roleTools: RoleTools;
   administrator: boolean;
+  /** 봇이 버튼을 하나씩 켜고 끌 수 있는지 */
+  canToggle: boolean;
 }) {
-  const { buttons, ticket, onChange, roleTools, administrator } = props;
+  const { buttons, ticket, onChange, roleTools, administrator, canToggle } = props;
   const { limits, roles } = ticket;
   const [open, setOpen] = useState<number | null>(null);
 
@@ -255,7 +258,7 @@ function ButtonEditor(props: {
   const add = () => {
     onChange([
       ...buttons,
-      { id: null, label: "", emoji: null, ticketTitle: "티켓이 열렸어요", ticketMessage: "문의할 내용을 남겨 주세요. 담당자가 확인하고 답변할게요.", mentionRoleIds: [] },
+      { id: null, enabled: true, label: "", emoji: null, ticketTitle: "티켓이 열렸어요", ticketMessage: "문의할 내용을 남겨 주세요. 담당자가 확인하고 답변할게요.", mentionRoleIds: [] },
     ]);
     setOpen(buttons.length);
   };
@@ -277,6 +280,7 @@ function ButtonEditor(props: {
               <div className="ticket-button-head">
                 <button type="button" className="ticket-button-toggle" aria-expanded={open === index} aria-controls={id} onClick={() => setOpen(open === index ? null : index)}>
                   <ButtonFace button={button} fallback={name} />
+                  {button.enabled === false && <span className="ticket-button-off">꺼짐</span>}
                   <span className="ticket-button-state">{open === index ? "접기" : "수정"}</span>
                 </button>
                 <button type="button" className="button quiet" disabled={index === 0} aria-label={`${name} 앞으로 옮기기`} onClick={() => move(index, index - 1)}>
@@ -291,6 +295,14 @@ function ButtonEditor(props: {
               </div>
               {open === index && (
                 <div className="ticket-button-body" id={id}>
+                  {canToggle && (
+                    <div className="field">
+                      <Switch label="버튼 사용" checked={button.enabled !== false} onChange={(enabled) => change(index, { enabled })} />
+                      <p className="hint">
+                        끄면 안내문에 흐리게 남고 누를 수 없어요. 이 버튼으로 이미 연 티켓은 그대로 쓸 수 있어요.
+                      </p>
+                    </div>
+                  )}
                   <div className="ticket-button-name">
                     <div className="field">
                       <label htmlFor={`${id}-label`}>버튼 이름</label>
@@ -571,7 +583,7 @@ const CUSTOM_EMOJI = /^<(a?):\w+:(\d+)>$/;
 function ButtonFace({ button, fallback = "버튼" }: { button: TicketButton; fallback?: string }) {
   const custom = button.emoji?.trim().match(CUSTOM_EMOJI);
   return (
-    <span className="discord-button">
+    <span className={"discord-button" + (button.enabled === false ? " off" : "")}>
       {custom ? (
         <img src={`https://cdn.discordapp.com/emojis/${custom[2]}.${custom[1] ? "gif" : "png"}?size=32`} alt="" width={18} height={18} />
       ) : (

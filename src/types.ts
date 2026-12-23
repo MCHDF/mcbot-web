@@ -114,6 +114,8 @@ export interface GuildDetail {
 export interface TicketButton {
   /** 아직 저장하지 않은 버튼은 null */
   id: string | null;
+  /** 끄면 안내문에 눌리지 않는 버튼으로 남는다. 버튼을 하나씩 끌 수 없던 예전 봇은 보내지 않는다. */
+  enabled?: boolean;
   label: string;
   /** 유니코드 이모지 또는 <:이름:ID> */
   emoji: string | null;

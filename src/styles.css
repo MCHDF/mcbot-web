@@ -956,6 +956,12 @@ textarea.input {
   white-space: nowrap;
 }
 
+.ticket-button-off {
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
 .ticket-button-body {
   padding: 0 16px 16px;
   border-top: 1px solid var(--line);
@@ -1007,6 +1013,11 @@ textarea.input {
   color: #fff;
   font-weight: 500;
   font-size: 0.875rem;
+}
+
+/* 꺼 둔 버튼. Discord에서 눌리지 않는 버튼처럼 흐리게 */
+.discord-button.off {
+  opacity: 0.5;
 }
 
 .preview {
