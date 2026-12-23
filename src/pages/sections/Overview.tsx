@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../../api";
+import { AdminOnlyHint, isAdministrator } from "../../components/AdminOnly";
 import { channelLabel, UNKNOWN_CHANNEL } from "../../components/ChannelSelect";
 import { Switch } from "../../components/Chrome";
 import type { Settings } from "../../types";
@@ -12,6 +13,7 @@ const number = (value: number) => value.toLocaleString("ko-KR");
 export function Overview({ detail, onSaved, onUnauthorized }: SectionProps) {
   const { guild, settings, channels, logCategories } = detail;
   const base = `/servers/${guild.id}`;
+  const administrator = isAdministrator(detail);
   const navigate = useNavigate();
   // 스위치는 누르는 즉시 저장한다. 저장하는 동안에는 스위치를 잠깐 잠근다.
   const [saving, setSaving] = useState(false);
@@ -115,6 +117,7 @@ export function Overview({ detail, onSaved, onUnauthorized }: SectionProps) {
               label={`${category.label} 로그`}
               hideLabel
               checked={on}
+              disabled={!administrator}
               busy={saving}
               onChange={(enabled) => toggleLog(category.key, category.label, enabled)}
             />
@@ -149,6 +152,7 @@ export function Overview({ detail, onSaved, onUnauthorized }: SectionProps) {
           {detailLink("info", "/info 공개 범위")}
         </li>
       </ul>
+      {!administrator && <AdminOnlyHint what="로그 설정은" />}
       <p className="visually-hidden" role="status">
         {announcement}
       </p>

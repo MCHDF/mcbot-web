@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../../api";
+import { AdminOnlyHint, isAdministrator } from "../../components/AdminOnly";
 import { ChannelSelect } from "../../components/ChannelSelect";
 import { Switch } from "../../components/Chrome";
 import { RoleSelect } from "../../components/RoleSelect";
@@ -73,6 +74,7 @@ function TicketForm(props: SectionProps & { path: string; ticket: TicketDetail; 
     onUnauthorized,
   });
   const { draft } = form;
+  const administrator = isAdministrator(detail);
   const set = (change: Partial<TicketSettings>) => form.update({ ...draft, ...change });
   const roleTools = {
     guildId: detail.guild.id,
@@ -131,6 +133,7 @@ function TicketForm(props: SectionProps & { path: string; ticket: TicketDetail; 
           ticket={ticket}
           onChange={(buttons) => set({ buttons })}
           roleTools={roleTools}
+          administrator={administrator}
         />
 
         <section className="ticket-part" aria-labelledby="ticket-people">
@@ -160,12 +163,14 @@ function TicketForm(props: SectionProps & { path: string; ticket: TicketDetail; 
               roles={roles}
               value={draft.staffRoleIds}
               max={limits.roles}
+              disabled={!administrator}
               onChange={(staffRoleIds) => set({ staffRoleIds })}
             />
             <p className="hint">
               모든 티켓을 보고 답하고 닫을 수 있어요. 멘션은 하지 않아요. 고르지 않으면 서버 관리자와, 버튼마다 고른 멘션할 역할만
               티켓을 볼 수 있어요.
             </p>
+            {!administrator && <AdminOnlyHint what="담당 역할은" />}
           </div>
         </section>
 
@@ -189,6 +194,7 @@ function TicketForm(props: SectionProps & { path: string; ticket: TicketDetail; 
               channels={detail.channels}
               types={["TEXT"]}
               value={draft.logChannelId}
+              disabled={!administrator}
               onChange={(logChannelId) => set({ logChannelId })}
               emptyLabel="보관하지 않음"
             />
@@ -196,6 +202,7 @@ function TicketForm(props: SectionProps & { path: string; ticket: TicketDetail; 
               티켓마다 이 채널에 스레드를 만들어 대화를 옮겨 적어요. 티켓을 닫아도 스레드는 남아요. 이 채널을 볼 수 있는 사람은 모든
               티켓의 내용을 볼 수 있으니, 담당자만 보는 채널을 고르세요. 바꾸면 새로 여는 티켓부터 적용돼요.
             </p>
+            {!administrator && <AdminOnlyHint what="로그를 보관할 채널은" />}
           </div>
         </section>
 
@@ -227,8 +234,9 @@ function ButtonEditor(props: {
   ticket: TicketDetail;
   onChange: (buttons: TicketButton[]) => void;
   roleTools: RoleTools;
+  administrator: boolean;
 }) {
-  const { buttons, ticket, onChange, roleTools } = props;
+  const { buttons, ticket, onChange, roleTools, administrator } = props;
   const { limits, roles } = ticket;
   const [open, setOpen] = useState<number | null>(null);
 
@@ -329,6 +337,7 @@ function ButtonEditor(props: {
                       roles={roles}
                       value={button.mentionRoleIds}
                       max={limits.mentionRoles}
+                      disabled={!administrator}
                       onChange={(mentionRoleIds) => change(index, { mentionRoleIds })}
                     />
                     <p className="hint">티켓이 열리면 멘션하고, 이 버튼으로 연 티켓을 보고 닫을 수 있게 돼요. 고르지 않아도 돼요.</p>
@@ -338,13 +347,17 @@ function ButtonEditor(props: {
                         “@everyone, @here, 모든 역할 멘션하기” 권한을 주거나, 역할 설정에서 누구나 멘션할 수 있게 해 주세요.
                       </p>
                     )}
-                    <RoleCreator
-                      {...roleTools}
-                      id={`${id}-roles-new`}
-                      onPick={(role) => {
-                        if (button.mentionRoleIds.length < limits.mentionRoles) change(index, { mentionRoleIds: [...button.mentionRoleIds, role.id] });
-                      }}
-                    />
+                    {administrator ? (
+                      <RoleCreator
+                        {...roleTools}
+                        id={`${id}-roles-new`}
+                        onPick={(role) => {
+                          if (button.mentionRoleIds.length < limits.mentionRoles) change(index, { mentionRoleIds: [...button.mentionRoleIds, role.id] });
+                        }}
+                      />
+                    ) : (
+                      <AdminOnlyHint what="멘션할 역할은" />
+                    )}
                   </div>
                 </div>
               )}
@@ -472,7 +485,7 @@ function RoleCreator(props: {
     );
   }
   if (!props.canCreate) {
-    return <p className="warning">봇에게 역할 관리하기 권한이 없어서 역할을 만들 수 없어요. Discord에서 권한을 준 뒤 새로 고쳐 주세요.</p>;
+    return <p className="warning">봇이나 회원님에게 역할 관리하기 권한이 없어서 역할을 만들 수 없어요. Discord에서 권한을 준 뒤 새로 고쳐 주세요.</p>;
   }
 
   const create = async () => {
