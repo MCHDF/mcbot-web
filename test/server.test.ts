@@ -4,7 +4,7 @@ import { after, before, test } from "node:test";
 import express from "express";
 import { createApp } from "../server/app.js";
 import { loadConfig, type Config } from "../server/config.js";
-import { DiscordError } from "../server/discord.js";
+import { Discord, DiscordError } from "../server/discord.js";
 import { SessionLiveness } from "../server/liveness.js";
 import { parseCookies, Sealer, type Session } from "../server/session.js";
 
@@ -22,6 +22,9 @@ let discordGuildsStatus = 200;
 let discordUserStatus = 200;
 let discordUserCalls = 0;
 let discordGuildsCalls = 0;
+/** 토큰 철회에 차례로 돌려줄 상태. 비어 있으면 200 */
+const revokeStatuses: number[] = [];
+let revokeCalls = 0;
 let config: Config;
 let web: string;
 const servers: { close(): void }[] = [];
@@ -104,7 +107,10 @@ before(async () => {
     }
     res.json({ access_token: "access-" + OWNER, expires_in: 604800, scope: "identify guilds" });
   });
-  discord.post("/oauth2/token/revoke", (_req, res) => res.json({}));
+  discord.post("/oauth2/token/revoke", (_req, res) => {
+    revokeCalls++;
+    res.status(revokeStatuses.shift() ?? 200).json({});
+  });
   discord.get("/users/@me", (_req, res) => {
     discordUserCalls++;
     res.status(discordUserStatus).json({ id: OWNER, username: "owner", global_name: "소유자", avatar: null });
@@ -411,6 +417,16 @@ test("로그아웃하면 복사해 둔 쿠키도 더는 쓸 수 없다", async (
   assert.equal(discordUserCalls, calls, "로그아웃한 세션 때문에 Discord에 묻지 않는다");
   // 따로 로그인한 다른 세션은 그대로
   assert.equal((await get("/api/me/card", other)).status, 200);
+});
+
+test("토큰 철회에 실패하면 뒤에서 다시 시도한다", async () => {
+  const discord = new Discord(config);
+  const calls = revokeCalls;
+  revokeStatuses.push(500, 429);
+  await discord.revoke("t", [1, 1, 1]);
+  for (let i = 0; i < 100 && revokeCalls < calls + 3; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(revokeCalls, calls + 3, "성공하면 그만둔다");
 });
 
 test("서버를 다시 켜면 모르는 세션을 Discord에 확인한다", async () => {
