@@ -554,12 +554,14 @@ test("설정값을 확인한다", () => {
 });
 
 test("빌드된 화면은 모든 화면 주소에서 index.html 로 서빙된다", async () => {
-  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { mkdirSync, mkdtempSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const clientDir = mkdtempSync(join(tmpdir(), "mcbot-client-"));
   writeFileSync(join(clientDir, "index.html"), "<!doctype html><title>MCBOT</title>");
   writeFileSync(join(clientDir, "app.js"), "console.log(1)");
+  mkdirSync(join(clientDir, "assets"));
+  writeFileSync(join(clientDir, "assets", "index-abc.js"), "console.log(1);".repeat(500));
   const url = await listen(createApp({
     port: 0, host: null, publicUrl: "http://web.test", discordClientId: "c", discordClientSecret: "s",
     discordApiUrl: "http://127.0.0.1:1", discordAuthorizeUrl: "https://discord.test/authorize",
@@ -571,6 +573,14 @@ test("빌드된 화면은 모든 화면 주소에서 index.html 로 서빙된다
     assert.match(await response.text(), /<title>MCBOT<\/title>/, path);
   }
   assert.match((await fetch(url + "/app.js")).headers.get("content-type")!, /javascript/);
+  // 이름에 해시가 붙는 파일은 오래 보관하고 압축한다. 새 버전을 가리키는 index.html 은 매번 확인하게 한다.
+  const asset = await fetch(url + "/assets/index-abc.js", { headers: { "accept-encoding": "br" } });
+  assert.equal(asset.headers.get("cache-control"), "public, max-age=31536000, immutable");
+  assert.equal(asset.headers.get("content-encoding"), "br");
+  assert.match(asset.headers.get("vary")!, /accept-encoding/i);
+  assert.equal(await asset.text(), "console.log(1);".repeat(500));
+  assert.equal((await fetch(url + "/")).headers.get("cache-control"), "no-cache");
+  assert.equal((await fetch(url + "/assets/index-old.js")).headers.get("cache-control"), "no-cache");
   assert.equal((await fetch(url + "/api/nope")).status, 404);
   assert.equal(await (await fetch(url + "/healthz")).text(), "ok");
   assert.equal((await fetch(url + "/servers", { redirect: "manual" })).headers.get("location"), "/");

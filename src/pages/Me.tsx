@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { api, ApiError } from "../api";
 import { useSession } from "../App";
 import { TopBar } from "../components/Chrome";
 import { SaveBar } from "../components/SaveBar";
 import type { CardChoice, CardDetail, CardThemeDef } from "../types";
+import { useCached } from "../useCached";
 import { useSettingForm } from "../useSettingForm";
 
 /**
@@ -12,25 +12,11 @@ import { useSettingForm } from "../useSettingForm";
  */
 export function Me() {
   const { expire } = useSession();
-  const [detail, setDetail] = useState<CardDetail | null>(null);
-  const [error, setError] = useState<ApiError | null>(null);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-    setError(null);
-    api
-      .get<CardDetail>("/api/me/card")
-      .then((result) => !cancelled && setDetail(result))
-      .catch((caught: ApiError) => {
-        if (cancelled) return;
-        if (caught.status === 401) expire();
-        else setError(caught);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [attempt, expire]);
+  const { data: detail, fresh, version, error, change, retry } = useCached<CardDetail>("/api/me/card", (caught) => {
+    if (caught.status !== 401) return false;
+    expire();
+    return true;
+  });
 
   return (
     <>
@@ -44,7 +30,7 @@ export function Me() {
         {error ? (
           <div className="notice error" role="alert">
             <p>{error.message}</p>
-            <button className="button" onClick={() => setAttempt(attempt + 1)}>
+            <button className="button" onClick={retry}>
               다시 시도
             </button>
           </div>
@@ -53,7 +39,9 @@ export function Me() {
             내 카드를 불러오는 중…
           </div>
         ) : (
-          <CardEditor detail={detail} onSaved={setDetail} onExpired={expire} />
+          <div className="refreshable" inert={!fresh}>
+            <CardEditor key={version} detail={detail} onSaved={(saved) => change(() => saved)} onExpired={expire} />
+          </div>
         )}
       </main>
     </>

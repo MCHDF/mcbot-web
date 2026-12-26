@@ -1,5 +1,6 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import path from "node:path";
+import compression from "compression";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { Bot, type BotResponse } from "./bot.js";
 import type { Config } from "./config.js";
@@ -429,6 +430,10 @@ export function createApp(config: Config) {
 
   if (config.clientDir) {
     const clientDir = config.clientDir;
+    // 화면 파일만 압축한다. 로그인한 사람의 정보가 든 /api 응답은 위에서 이미 끝나 여기까지 오지 않는다.
+    app.use(compression());
+    // 빌드가 만든 파일은 내용이 바뀌면 이름도 바뀌므로, 브라우저가 다시 묻지 않게 한다.
+    app.use("/assets", express.static(path.join(clientDir, "assets"), { index: false, maxAge: "1y", immutable: true }));
     app.use(express.static(clientDir, { index: false, maxAge: "1h" }));
     app.get("/{*rest}", (_req, res) => {
       res.setHeader("Cache-Control", "no-cache");

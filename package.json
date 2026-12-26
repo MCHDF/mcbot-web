@@ -11,16 +11,19 @@
     "dev:server": "tsx watch --env-file-if-exists=.env server/index.ts",
     "dev:client": "vite",
     "dev:mock": "concurrently -n mock,client -c yellow,magenta \"tsx dev/mock.ts\" \"vite\"",
+    "preview:mock": "vite build && MOCK_BUILT=1 MOCK_PORT=5173 tsx dev/mock.ts",
     "build": "tsc -p tsconfig.json --noEmit && vite build && tsc -p tsconfig.server.json",
     "start": "node --env-file-if-exists=.env dist/server/index.js",
     "test": "tsx --test test/*.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit"
   },
   "dependencies": {
+    "compression": "^1.8.2",
     "express": "^5.3.0"
   },
   "devDependencies": {
     "@fontsource/ibm-plex-sans-kr": "^5.3.1",
+    "@types/compression": "^1.8.1",
     "@types/express": "^5.0.0",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
