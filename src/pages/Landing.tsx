@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useSession } from "../App";
 import { Switch } from "../components/Chrome";
+import { HeroSnow, SnowToggle, useSnow } from "../winter/Winter";
 
 const DEMO = [
   {
@@ -36,14 +37,21 @@ export function Landing() {
   const { session } = useSession();
   const [params] = useSearchParams();
   const [enabled, setEnabled] = useState<Record<string, boolean>>({ message: true, member: true, voice: false });
+  const copy = useRef<HTMLDivElement>(null);
+  const demo = useRef<HTMLDivElement>(null);
+  /** 스위치를 누른 횟수. 누를 때마다 카드에 쌓인 눈이 털린다. */
+  const [shakes, setShakes] = useState(0);
+  const snow = useSnow();
   const notice = NOTICES[params.get("login") ?? ""];
   const shown = DEMO.filter((category) => enabled[category.key]);
 
   return (
     <div className="landing">
-      <section className="hero">
+      <section className={"hero" + (snow ? " winter" : "")}>
+        {snow && <HeroSnow target={demo} text={copy} shakes={shakes} />}
+        <SnowToggle />
         <div className="hero-inner">
-          <div className="hero-copy">
+          <div className="hero-copy" ref={copy}>
             <p className="hero-brand">MCBOT</p>
             <h1>서버 설정을 브라우저에서 바로 바꾸세요</h1>
             <p className="hero-lead">
@@ -82,7 +90,7 @@ export function Landing() {
             </p>
           </div>
 
-          <div className="demo" aria-label="로그 설정 미리 보기">
+          <div className="demo" ref={demo} aria-label="로그 설정 미리 보기">
             <p className="demo-title">스위치를 눌러 보세요</p>
             <div className="demo-switches">
               {DEMO.map((category) => (
@@ -91,7 +99,10 @@ export function Landing() {
                   <Switch
                     label={category.label}
                     checked={enabled[category.key]}
-                    onChange={(checked) => setEnabled({ ...enabled, [category.key]: checked })}
+                    onChange={(checked) => {
+                      setEnabled({ ...enabled, [category.key]: checked });
+                      setShakes((count) => count + 1);
+                    }}
                   />
                 </div>
               ))}
