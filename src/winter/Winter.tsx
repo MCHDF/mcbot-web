@@ -1,11 +1,11 @@
-import { useEffect, useRef, useSyncExternalStore } from "react";
-import { isWinter, SnowScene } from "./snow";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { isWinter, SnowScene, type Sway } from "./snow";
 
-/** 눈을 꺼 둔 것을 이 브라우저에 기억한다. */
+/** 효과를 꺼 둔 것을 이 브라우저에 기억한다. */
 const STORAGE_KEY = "mcbot-snow";
 
 const listeners = new Set<() => void>();
-let snowing = readChoice();
+let enabled = readChoice();
 
 function readChoice(): boolean {
   try {
@@ -16,7 +16,7 @@ function readChoice(): boolean {
 }
 
 function choose(on: boolean): void {
-  snowing = on;
+  enabled = on;
   try {
     localStorage.setItem(STORAGE_KEY, on ? "on" : "off");
   } catch {
@@ -31,20 +31,20 @@ function subscribe(listener: () => void): () => void {
 }
 
 /** 지금 겨울 장식을 보여 줄지. 겨울이 아니거나 꺼 두었으면 false */
-export function useSnow(): boolean {
-  const on = useSyncExternalStore(subscribe, () => snowing);
+export function useWinter(): boolean {
+  const on = useSyncExternalStore(subscribe, () => enabled);
   return on && isWinter(new Date());
 }
 
-/** 눈을 끄고 켜는 버튼. 겨울에만 나온다. */
-export function SnowToggle({ compact = false }: { compact?: boolean }) {
-  const on = useSnow();
+/** 배경 · 눈 · 쌓인 눈을 한꺼번에 끄고 켜는 버튼. 겨울에만 나온다. */
+export function WinterToggle({ compact = false }: { compact?: boolean }) {
+  const on = useWinter();
   if (!isWinter(new Date())) return null;
-  const label = on ? "눈 끄기" : "눈 켜기";
+  const label = on ? "효과 끄기" : "효과 켜기";
   return (
     <button
       type="button"
-      className={"button quiet snow-toggle" + (compact ? " compact" : "")}
+      className={"button quiet winter-toggle" + (compact ? " compact" : "")}
       onClick={() => choose(!on)}
       title={compact ? label : undefined}
     >
@@ -56,16 +56,21 @@ export function SnowToggle({ compact = false }: { compact?: boolean }) {
   );
 }
 
-/** 첫 화면의 눈. target 위에 쌓이고, shakes가 늘어날 때마다 털린다. text 뒤에서는 흐려진다. 부모는 position이 있어야 한다. */
-export function HeroSnow(props: {
+/**
+ * 첫 화면의 겨울 배경: 오로라가 비치는 언 호수(3D)와 내리는 눈.
+ * 눈은 target 위에 쌓이고, shakes가 늘어날 때마다 털린다. text 뒤에서는 오로라와 눈이 흐려진다.
+ */
+export function HeroWinter(props: {
+  host: React.RefObject<HTMLElement | null>;
   target: React.RefObject<HTMLElement | null>;
   text: React.RefObject<HTMLElement | null>;
   shakes: number;
 }) {
-  const { target, text, shakes } = props;
+  const { host, target, text, shakes } = props;
   const back = useRef<HTMLCanvasElement>(null);
   const front = useRef<HTMLCanvasElement>(null);
-  const scene = useRef<SnowScene | null>(null);
+  const snow = useRef<SnowScene | null>(null);
+  const sway = useRef<Sway>({ x: 0, y: 0 });
 
   useEffect(() => {
     const created = new SnowScene({
@@ -73,13 +78,15 @@ export function HeroSnow(props: {
       front: front.current,
       target: target.current,
       text: text.current,
-      spread: 7000,
+      spread: 6500,
       depth: 17,
+      size: 3.2,
+      sway: sway.current,
     });
-    scene.current = created;
+    snow.current = created;
     return () => {
       created.destroy();
-      scene.current = null;
+      snow.current = null;
     };
   }, [target, text]);
 
@@ -87,15 +94,52 @@ export function HeroSnow(props: {
   useEffect(() => {
     if (shakes === shaken.current) return;
     shaken.current = shakes;
-    scene.current?.shake();
+    snow.current?.shake();
   }, [shakes]);
 
   return (
     <>
-      <Hills />
+      <Lake host={host} text={text} sway={sway.current} />
       <canvas ref={back} className="snow" aria-hidden="true" />
       <canvas ref={front} className="snow snow-front" aria-hidden="true" />
     </>
+  );
+}
+
+/** 언 호수 장면. 3D 코드는 여기서만 쓰므로 필요할 때 내려받고, 쓸 수 없는 기기에서는 눈 덮인 언덕을 보여 준다. */
+function Lake({ host, text, sway }: { host: React.RefObject<HTMLElement | null>; text: React.RefObject<HTMLElement | null>; sway: Sway }) {
+  const container = useRef<HTMLDivElement>(null);
+  const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+
+  useEffect(() => {
+    let scene: { destroy: () => void } | null = null;
+    let gone = false;
+    const fail = () => {
+      scene?.destroy();
+      scene = null;
+      sway.x = 0;
+      sway.y = 0;
+      if (!gone) setState("failed");
+    };
+    import("./lake/scene")
+      .then(({ LakeScene }) => {
+        if (gone) return;
+        scene = new LakeScene({ container: container.current!, host: host.current!, text: text.current, sway, onLost: fail });
+        setState("ready");
+      })
+      .catch(fail);
+    return () => {
+      gone = true;
+      scene?.destroy();
+      scene = null;
+    };
+  }, [host, text, sway]);
+
+  if (state === "failed") return <Hills />;
+  return (
+    <div ref={container} className={"lake" + (state === "ready" ? " ready" : "")} aria-hidden="true">
+      <Bank />
+    </div>
   );
 }
 
@@ -103,27 +147,45 @@ export function HeroSnow(props: {
 export function BarSnow() {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    const scene = new SnowScene({ back: canvas.current!, spread: 3600, depth: 5 });
+    const scene = new SnowScene({ back: canvas.current!, spread: 3600, depth: 5, size: 1.9 });
     return () => scene.destroy();
   }, []);
   return <canvas ref={canvas} className="snow" aria-hidden="true" />;
 }
 
-/** 달빛을 받은 눈 덮인 언덕. 맨 앞 언덕은 아래로 갈수록 바탕색이 되어, 페이지가 눈밭에서 이어진다. */
+/** 달빛을 받은 눈 덮인 언덕 */
 function Hills() {
   return (
     <svg className="hills" viewBox="0 0 1440 220" preserveAspectRatio="none" aria-hidden="true">
       <defs>
-        {["far", "mid", "near"].map((hill) => (
-          <linearGradient key={hill} id={`hill-${hill}`} className={`hill-${hill}`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" />
-            <stop offset="1" />
-          </linearGradient>
-        ))}
+        <HillLight name="far" />
+        <HillLight name="mid" />
+        <HillLight name="near" />
       </defs>
       <path fill="url(#hill-far)" d="M0 96C140 44 270 32 420 72s260 58 420 10 330-70 600 22v116H0z" />
       <path fill="url(#hill-mid)" d="M0 128c190-46 340-30 520 6s330 30 500-14 290-40 420-8v108H0z" />
       <path fill="url(#hill-near)" d="M0 166c210-30 400 14 640 10s470-52 800-18v62H0z" />
     </svg>
+  );
+}
+
+/** 호수 앞쪽의 눈밭. 아래로 갈수록 바탕색이 되어, 페이지가 여기서 이어진다. */
+function Bank() {
+  return (
+    <svg className="bank" viewBox="0 0 1440 90" preserveAspectRatio="none">
+      <defs>
+        <HillLight name="near" />
+      </defs>
+      <path fill="url(#hill-near)" d="M0 26c210-30 400 24 640 22s470-60 800-22v64H0z" />
+    </svg>
+  );
+}
+
+function HillLight({ name }: { name: string }) {
+  return (
+    <linearGradient id={`hill-${name}`} className={`hill-${name}`} x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" />
+      <stop offset="1" />
+    </linearGradient>
   );
 }
