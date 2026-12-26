@@ -25,6 +25,14 @@ test("제때 그리면 화질을 그대로 두고, 느리면 낮추다가 멈춘
   assert.equal(slow.stopped, true);
 });
 
+test("한 번 길게 멈칫해도 화질을 낮추지 않는다", () => {
+  const pace = new Pace();
+  assert.equal(run(pace, 17, 20), null);
+  assert.equal(pace.add(3000), null);
+  assert.equal(run(pace, 17, 1000), null);
+  assert.equal(pace.scale, 1);
+});
+
 test("화질을 낮춰서 볼 만해지면 멈추지 않는다", () => {
   const pace = new Pace();
   assert.equal(run(pace, 40), "lower");

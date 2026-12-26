@@ -275,6 +275,7 @@ export class SnowScene {
     const turnY = sway.y - this.seen.y;
     this.seen = { x: sway.x, y: sway.y };
     this.flakes.forEach((flake, i) => {
+      const before = flake.y;
       const reach = 6 + flake.near * 74;
       flake.x -= turnX * reach;
       flake.y -= turnY * reach * 0.5;
@@ -287,7 +288,7 @@ export class SnowScene {
       if (ledge && x >= 0 && x <= ledge.width) {
         const surface = this.ledgeY + ledge.drop(x) - ledge.heightAt(x);
         // 턱 위에서 내려온 것만 쌓인다. 옆에서 카드 뒤로 흘러든 것은 그대로 지나간다.
-        if (flake.y >= surface && flake.y - flake.speed * seconds <= surface + 1) {
+        if (flake.y >= surface && before <= surface + 1) {
           ledge.land(x, Math.min(1.1, flake.radius * 0.45));
           this.flakes[i] = this.flake(-4);
           return;

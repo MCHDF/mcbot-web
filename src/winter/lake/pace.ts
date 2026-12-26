@@ -9,6 +9,9 @@ const SLOW_MS = 28;
 /** 가장 낮은 화질에서도 이보다 길면(1초에 20번 미만) 멈춘다. */
 const TOO_SLOW_MS = 50;
 
+/** 한 번 길게 멈칫한 것만으로 느린 기기로 보지 않게, 장면 하나는 이만큼까지만 센다. */
+const STALL_MS = 100;
+
 /** 기기가 장면을 제때 그리는지 보고 화질을 정한다. */
 export class Pace {
   private level = 0;
@@ -34,7 +37,7 @@ export class Pace {
       this.skip--;
       return null;
     }
-    this.total += ms;
+    this.total += Math.min(ms, STALL_MS);
     if (++this.count < SAMPLES) return null;
     const average = this.total / this.count;
     this.restart();

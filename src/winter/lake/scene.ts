@@ -36,7 +36,13 @@ export class LakeScene {
 
   /** 3D를 쓸 수 없는 기기에서는 오류를 던진다. */
   constructor(private readonly options: LakeOptions) {
-    this.renderer = new LakeRenderer(this.canvas);
+    try {
+      this.renderer = new LakeRenderer(this.canvas);
+    } catch (error) {
+      // 준비하다 실패하면 그래픽 메모리가 남지 않게 돌려준다.
+      this.canvas.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
+      throw error;
+    }
     options.container.append(this.canvas);
     this.canvas.addEventListener("webglcontextlost", options.onLost);
     options.host.addEventListener("pointermove", this.look);
