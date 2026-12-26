@@ -7,7 +7,12 @@ const server = process.env.DEV_SERVER_URL ?? `http://localhost:${process.env.MOC
 
 export default defineConfig({
   plugins: [react()],
-  build: { outDir: "dist/client", emptyOutDir: true },
+  build: {
+    outDir: "dist/client",
+    emptyOutDir: true,
+    // 작은 글꼴을 CSS 안에 data: 주소로 넣으면 서버의 CSP(default-src 'self')가 막으므로, 항상 파일로 내보낸다.
+    assetsInlineLimit: 0,
+  },
   server: {
     port: 5173,
     proxy: { "/api": server, "/auth": server },
