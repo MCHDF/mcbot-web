@@ -6,6 +6,12 @@ export function isWinter(date: Date): boolean {
   return month === 11 || month <= 1;
 }
 
+/** 시점이 좌우 · 위아래로 치우친 정도(-1~1). 뒤에 3D 장면이 있으면 그 장면이 바꾼다. */
+export interface Sway {
+  x: number;
+  y: number;
+}
+
 /** 쌓인 눈의 높이를 재는 간격(px) */
 const STEP = 2;
 
@@ -80,6 +86,8 @@ export class Ledge {
 interface Flake {
   x: number;
   y: number;
+  /** 0은 멀리, 1은 눈앞. 가까울수록 크고 빠르고, 시점에 따라 크게 움직인다. */
+  near: number;
   radius: number;
   speed: number;
   phase: number;
@@ -103,7 +111,9 @@ const SNOW = "#eef2fb";
 const SNOW_SHADE = "#c3cde4";
 /** 드물게 섞이는 눈송이. 홈페이지의 포인트 색을 밝게 한 것 */
 const PINK_SNOW = "#ffd0e2";
-const MAX_FLAKES = 150;
+const MAX_FLAKES = 170;
+/** 가장 작은 눈송이의 반지름(px) */
+const MIN_RADIUS = 0.8;
 
 export interface SnowOptions {
   /** 눈이 내리는 캔버스. 부모 요소를 꽉 채운다. */
@@ -118,6 +128,10 @@ export interface SnowOptions {
   spread: number;
   /** 가장 많이 쌓였을 때의 높이(px) */
   depth: number;
+  /** 눈앞의 눈송이가 가장 작은 것보다 얼마나 더 큰지(px) */
+  size: number;
+  /** 있으면 눈송이가 시점을 따라 움직인다. */
+  sway?: Sway;
 }
 
 /** 캔버스 하나에 내리는 눈. 화면 밖에 있거나 탭이 가려져 있으면 멈춘다. */
@@ -134,6 +148,8 @@ export class SnowScene {
   private text = { left: Infinity, top: 0, right: 0, bottom: 0 };
   private flakes: Flake[] = [];
   private clumps: Clump[] = [];
+  /** 앞 장면에서의 시점 */
+  private seen: Sway = { x: 0, y: 0 };
   private onScreen = true;
   private frame = 0;
   private last = 0;
@@ -238,12 +254,13 @@ export class SnowScene {
 
   private flake(y: number): Flake {
     // 작고 느린 눈송이(멀리 있는 것)가 더 많다.
-    const near = Math.random() ** 2;
+    const near = Math.random() ** 2.4;
     return {
       x: Math.random() * this.width,
       y,
-      radius: 0.8 + near * 1.9,
-      speed: 16 + near * 34 + Math.random() * 6,
+      near,
+      radius: MIN_RADIUS + near * this.options.size,
+      speed: 16 + near * this.options.size * 18 + Math.random() * 6,
       phase: Math.random() * Math.PI * 2,
       pink: Math.random() < 0.1,
     };
@@ -253,7 +270,14 @@ export class SnowScene {
     this.time += seconds;
     const wind = Math.sin(this.time / 7) * 9;
     const ledge = this.ledge;
+    const sway = this.options.sway ?? this.seen;
+    const turnX = sway.x - this.seen.x;
+    const turnY = sway.y - this.seen.y;
+    this.seen = { x: sway.x, y: sway.y };
     this.flakes.forEach((flake, i) => {
+      const reach = 6 + flake.near * 74;
+      flake.x -= turnX * reach;
+      flake.y -= turnY * reach * 0.5;
       flake.y += flake.speed * seconds;
       flake.x += (Math.sin(this.time * 0.8 + flake.phase) * 9 + wind) * seconds;
       if (flake.x < -4) flake.x = this.width + 4;
@@ -264,7 +288,7 @@ export class SnowScene {
         const surface = this.ledgeY + ledge.drop(x) - ledge.heightAt(x);
         // 턱 위에서 내려온 것만 쌓인다. 옆에서 카드 뒤로 흘러든 것은 그대로 지나간다.
         if (flake.y >= surface && flake.y - flake.speed * seconds <= surface + 1) {
-          ledge.land(x, flake.radius * 0.45);
+          ledge.land(x, Math.min(1.1, flake.radius * 0.45));
           this.flakes[i] = this.flake(-4);
           return;
         }
@@ -290,7 +314,8 @@ export class SnowScene {
     if (!back) return;
     back.clearRect(0, 0, this.width, this.height);
     for (const flake of this.flakes) {
-      back.globalAlpha = (0.3 + ((flake.radius - 0.8) / 1.9) * 0.55) * this.clarity(flake);
+      // 눈앞의 큰 눈송이는 초점이 맞지 않은 것처럼 옅게 한다.
+      back.globalAlpha = (flake.near > 0.8 ? 0.5 : 0.35 + flake.near * 0.55) * this.clarity(flake);
       back.fillStyle = flake.pink ? PINK_SNOW : SNOW;
       back.beginPath();
       back.arc(flake.x, flake.y, flake.radius, 0, Math.PI * 2);
@@ -318,7 +343,7 @@ export class SnowScene {
     const inside = Math.min(x - left, right - x, y - top, bottom - y);
     const behindText = Math.min(1, Math.max(0, (inside + 24) / 24));
     const nearFloor = this.options.target ? Math.min(1, Math.max(0, (this.height - y - 4) / 40)) : 1;
-    return (1 - 0.7 * behindText) * nearFloor;
+    return (1 - 0.75 * behindText) * nearFloor;
   }
 
   private drawLedge(context: CanvasRenderingContext2D, ledge: Ledge): void {

@@ -1,15 +1,15 @@
 import { Link, NavLink } from "react-router-dom";
 import { useSession } from "../App";
-import { BarSnow, SnowToggle, useSnow } from "../winter/Winter";
+import { BarSnow, useWinter, WinterToggle } from "../winter/Winter";
 
 /** 로그인한 화면 위쪽의 막대 */
 export function TopBar({ children }: { children?: React.ReactNode }) {
   const { session, logout } = useSession();
   const user = session.user;
-  const snow = useSnow();
+  const winter = useWinter();
   return (
     <header className="topbar">
-      {snow && <BarSnow />}
+      {winter && <BarSnow />}
       <Link to={user ? "/servers" : "/"} className="wordmark">
         MCBOT <span>관리</span>
       </Link>
@@ -24,7 +24,7 @@ export function TopBar({ children }: { children?: React.ReactNode }) {
         <div className="topbar-user">
           {user.avatarUrl && <img src={user.avatarUrl} alt="" width={28} height={28} />}
           <span className="topbar-name">{user.name}</span>
-          <SnowToggle compact />
+          <WinterToggle compact />
           <button className="button quiet" onClick={() => void logout()}>
             로그아웃
           </button>
