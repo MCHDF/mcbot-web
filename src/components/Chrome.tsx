@@ -10,7 +10,7 @@ export function TopBar({ children }: { children?: React.ReactNode }) {
   return (
     <header className="topbar">
       {winter && <BarSnow />}
-      <Link to={user ? "/servers" : "/"} className="wordmark">
+      <Link to="/" className="wordmark" title="첫 화면으로">
         MCBOT <span>관리</span>
       </Link>
       {user && (
