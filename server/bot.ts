@@ -15,16 +15,37 @@ export interface BotImage {
 /** 미리보기 한 장의 최대 크기. 카드는 보통 100KB 안팎 */
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 
+/** 봇 정보(이름, 서버 수)를 다시 묻지 않는 시간 */
+const META_FRESH_MS = 60_000;
+/** 이 시간까지는 기다리지 않게 전에 받은 봇 정보를 주고, 뒤에서 새로 묻는다. */
+const META_STALE_MS = 10 * 60_000;
+
 /**
  * 봇(Java)의 내부 API 호출.
  * 설정은 모두 봇이 저장한다. 봇이 메모리에 든 설정을 주기적으로 DB에 덮어쓰기 때문에,
  * 웹 서버가 DB를 직접 고치면 값이 되돌아간다.
  */
 export class Bot {
-  constructor(private readonly config: Config) {}
+  private metaCache: { at: number; response: BotResponse } | null = null;
+  private metaPending: Promise<BotResponse> | null = null;
 
-  meta(): Promise<BotResponse> {
-    return this.request("GET", "/api/meta");
+  constructor(private readonly config: Config, private readonly now = Date.now) {}
+
+  /** 누구에게나 같은 정보이고 첫 화면마다 필요하므로 기억해 둔다. */
+  async meta(): Promise<BotResponse> {
+    const cached = this.metaCache;
+    const age = cached ? this.now() - cached.at : Infinity;
+    if (cached && age < META_FRESH_MS) return cached.response;
+    // 동시에 여러 번 묻지 않는다. 실패는 기억하지 않아서, 봇이 꺼지면 다음 요청부터 드러난다.
+    this.metaPending ??= this.request("GET", "/api/meta")
+      .then((response) => {
+        this.metaCache = response.status === 200 ? { at: this.now(), response } : null;
+        return response;
+      })
+      .finally(() => {
+        this.metaPending = null;
+      });
+    return cached && age < META_STALE_MS ? cached.response : this.metaPending;
   }
 
   /**

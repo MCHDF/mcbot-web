@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback } from "react";
 import { Link, Navigate, NavLink, Route, Routes, useNavigate, useParams } from "react-router-dom";
-import { api, ApiError } from "../api";
+import type { ApiError } from "../api";
 import { useSession } from "../App";
+import { dataCache } from "../cache";
 import { GuildIcon, TopBar } from "../components/Chrome";
 import type { GuildDetail, Settings } from "../types";
+import { useCached } from "../useCached";
 import { AccessSection } from "./sections/AccessSection";
 import { CountChannelSection } from "./sections/CountChannelSection";
 import { InfoSection } from "./sections/InfoSection";
@@ -22,9 +24,6 @@ export function Guild() {
   const { guildId = "" } = useParams();
   const { expire } = useSession();
   const navigate = useNavigate();
-  const [detail, setDetail] = useState<GuildDetail | null>(null);
-  const [error, setError] = useState<ApiError | null>(null);
-  const [attempt, setAttempt] = useState(0);
 
   // 주소를 직접 입력해 들어온 경우를 포함해, 볼 수 없는 서버면 목록으로 돌려보낸다.
   const turnAway = useCallback(
@@ -33,6 +32,8 @@ export function Guild() {
         expire();
         return;
       }
+      // 더는 볼 수 없는 서버의 설정이 다음에 잠깐이라도 보이지 않게 한다.
+      dataCache.forget(`/api/servers/${guildId}`);
       navigate("/servers", {
         replace: true,
         state: {
@@ -43,29 +44,18 @@ export function Guild() {
         },
       });
     },
-    [expire, navigate],
+    [expire, guildId, navigate],
   );
 
-  useEffect(() => {
-    let cancelled = false;
-    setDetail(null);
-    setError(null);
-    api
-      .get<GuildDetail>(`/api/servers/${guildId}`)
-      .then((result) => !cancelled && setDetail(result))
-      .catch((caught: ApiError) => {
-        if (cancelled) return;
-        if (caught.status === 401 || caught.status === 403 || caught.status === 404) turnAway(caught);
-        else setError(caught);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [guildId, attempt, turnAway]);
+  const { data: detail, fresh, version, error, change, retry } = useCached<GuildDetail>(`/api/servers/${guildId}`, (caught) => {
+    if (caught.status !== 401 && caught.status !== 403 && caught.status !== 404) return false;
+    turnAway(caught);
+    return true;
+  });
 
   const onSaved = useCallback(
-    (settings: Settings) => setDetail((current) => current && { ...current, settings }),
-    [],
+    (settings: Settings) => change((current) => ({ ...current, settings })),
+    [change],
   );
 
   if (error) {
@@ -75,7 +65,7 @@ export function Guild() {
         <main className="page narrow">
           <div className="notice error" role="alert">
             <p>{error.message}</p>
-            <button className="button" onClick={() => setAttempt(attempt + 1)}>
+            <button className="button" onClick={retry}>
               다시 시도
             </button>
           </div>
@@ -112,17 +102,17 @@ export function Guild() {
           {hasTicket && <NavLink to={`${base}/ticket`}>티켓</NavLink>}
           {isOwner && <NavLink to={`${base}/access`}>접근 권한</NavLink>}
         </nav>
-        <main className="guild-main">
+        <main className="guild-main refreshable" inert={section !== null && !fresh}>
           {section === null ? (
             <div className="loading" aria-busy="true">
               서버 정보를 불러오는 중…
             </div>
           ) : (
             <Routes>
-              <Route index element={<Overview {...section} />} />
-              <Route path="log" element={<LogSection {...section} />} />
-              <Route path="count-channel" element={<CountChannelSection {...section} />} />
-              <Route path="info" element={<InfoSection {...section} />} />
+              <Route index element={<Overview key={version} {...section} />} />
+              <Route path="log" element={<LogSection key={version} {...section} />} />
+              <Route path="count-channel" element={<CountChannelSection key={version} {...section} />} />
+              <Route path="info" element={<InfoSection key={version} {...section} />} />
               {hasTicket && <Route path="ticket" element={<TicketSection {...section} />} />}
               {isOwner && <Route path="access" element={<AccessSection {...section} />} />}
               <Route path="*" element={<Navigate to={base} replace />} />

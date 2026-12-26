@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { api } from "./api";
+import { dataCache } from "./cache";
 import { Guild } from "./pages/Guild";
 import { Landing } from "./pages/Landing";
 import { Me } from "./pages/Me";
@@ -33,7 +34,10 @@ export function App() {
       .catch(() => setFailed(true));
   }, []);
 
-  const expire = useCallback(() => setSession((current) => current && { ...current, user: null }), []);
+  const expire = useCallback(() => {
+    dataCache.clear();
+    setSession((current) => current && { ...current, user: null });
+  }, []);
   const logout = useCallback(async () => {
     try {
       await api.post("/auth/logout");

@@ -3,6 +3,7 @@ import { api, ApiError } from "../../api";
 import { RoleSelect } from "../../components/RoleSelect";
 import { SaveBar } from "../../components/SaveBar";
 import type { AccessDetail, AccessUser } from "../../types";
+import { useCached } from "../../useCached";
 import { useSettingForm } from "../../useSettingForm";
 import type { SectionProps } from "../Guild";
 
@@ -11,26 +12,11 @@ type SectionErrors = Pick<SectionProps, "onUnauthorized">;
 /** 대시보드에 들어올 수 있는 역할 · 유저. 서버 소유자에게만 보인다. */
 export function AccessSection({ detail, onUnauthorized }: SectionProps) {
   const path = `/api/servers/${detail.guild.id}/access`;
-  const [access, setAccess] = useState<AccessDetail | null>(null);
-  const [error, setError] = useState<ApiError | null>(null);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-    setAccess(null);
-    setError(null);
-    api
-      .get<AccessDetail>(path)
-      .then((result) => !cancelled && setAccess(result))
-      .catch((caught: ApiError) => {
-        if (cancelled) return;
-        if (caught.status === 401 || caught.status === 403) onUnauthorized(caught);
-        else setError(caught);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [path, attempt, onUnauthorized]);
+  const { data: access, fresh, version, error, change, retry } = useCached<AccessDetail>(path, (caught) => {
+    if (caught.status !== 401 && caught.status !== 403) return false;
+    onUnauthorized(caught);
+    return true;
+  });
 
   return (
     <>
@@ -42,7 +28,7 @@ export function AccessSection({ detail, onUnauthorized }: SectionProps) {
       {error ? (
         <div className="notice error" role="alert">
           <p>{error.message}</p>
-          <button className="button" onClick={() => setAttempt(attempt + 1)}>
+          <button className="button" onClick={retry}>
             다시 시도
           </button>
         </div>
@@ -51,7 +37,16 @@ export function AccessSection({ detail, onUnauthorized }: SectionProps) {
           접근 권한을 불러오는 중…
         </div>
       ) : (
-        <AccessForm guildId={detail.guild.id} path={path} access={access} onSaved={setAccess} onUnauthorized={onUnauthorized} />
+        <div className="refreshable" inert={!fresh}>
+          <AccessForm
+            key={version}
+            guildId={detail.guild.id}
+            path={path}
+            access={access}
+            onSaved={(saved) => change(() => saved)}
+            onUnauthorized={onUnauthorized}
+          />
+        </div>
       )}
     </>
   );

@@ -141,6 +141,7 @@ services:
 | --- | --- |
 | `npm run dev:mock` | Discord 앱·봇 없이 가짜 데이터로 화면을 띄웁니다 → http://localhost:5173 |
 | `MOCK_PORT=8180 MOCK_BOT_PORT=8190 MOCK_DISCORD_PORT=8191 npm run dev:mock` | 8080·8090·8091 포트가 이미 쓰이고 있을 때 (같은 장비에서 실제 홈페이지·봇이 도는 경우) |
+| `npm run preview:mock` | 가짜 데이터는 같지만, 빌드한 화면을 실제 홈페이지처럼(압축·캐시 포함) 띄웁니다 → http://localhost:5173 |
 | `npm run dev` | `.env` 의 실제 Discord·봇에 연결합니다. `PUBLIC_URL=http://localhost:5173` 로 두세요 |
 | `npm test` | 웹 서버 테스트 (로그인, 권한 확인, 봇 연동) |
 | `npm run typecheck` | 타입 확인 |

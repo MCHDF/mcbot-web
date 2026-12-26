@@ -1,34 +1,20 @@
-import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { api, ApiError } from "../api";
 import { useSession } from "../App";
 import { GuildIcon, TopBar } from "../components/Chrome";
 import type { ServerSummary } from "../types";
+import { useCached } from "../useCached";
 
 export function Servers() {
   const { session, expire } = useSession();
   const location = useLocation();
-  const [servers, setServers] = useState<ServerSummary[] | null>(null);
-  const [error, setError] = useState<ApiError | null>(null);
-  const [attempt, setAttempt] = useState(0);
+  const { data, error, retry } = useCached<{ servers: ServerSummary[] }>("/api/servers", (caught) => {
+    if (caught.status !== 401) return false;
+    expire();
+    return true;
+  });
+  const servers = data?.servers ?? null;
   // 관리 화면에서 돌려보내졌을 때의 안내
   const notice = (location.state as { notice?: string } | null)?.notice;
-
-  useEffect(() => {
-    let cancelled = false;
-    setError(null);
-    api
-      .get<{ servers: ServerSummary[] }>("/api/servers")
-      .then((result) => !cancelled && setServers(result.servers))
-      .catch((caught: ApiError) => {
-        if (cancelled) return;
-        if (caught.status === 401) expire();
-        else setError(caught);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [attempt, expire]);
 
   const managed = servers?.filter((server) => server.botPresent) ?? [];
   const others = servers?.filter((server) => !server.botPresent) ?? [];
@@ -49,7 +35,7 @@ export function Servers() {
         {error ? (
           <div className="notice error" role="alert">
             <p>{error.message}</p>
-            <button className="button" onClick={() => setAttempt(attempt + 1)}>
+            <button className="button" onClick={retry}>
               다시 시도
             </button>
           </div>

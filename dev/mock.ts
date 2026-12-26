@@ -8,6 +8,7 @@
  *   MOCK_PORT=8180 MOCK_BOT_PORT=8190 MOCK_DISCORD_PORT=8191 npm run dev:mock
  */
 import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 import express from "express";
 import { createApp } from "../server/app.js";
@@ -440,5 +441,6 @@ web.use(createApp({
   botApiUrl: `http://localhost:${BOT_PORT}`,
   botApiToken: BOT_TOKEN,
   supportUrl: "https://discord.gg/example",
-  clientDir: null,
+  // npm run preview:mock 은 빌드한 화면을 실제 홈페이지처럼(압축 · 캐시 포함) 웹 서버가 직접 보낸다.
+  clientDir: process.env.MOCK_BUILT ? fileURLToPath(new URL("../dist/client", import.meta.url)) : null,
 })).listen(PORT, "127.0.0.1", () => console.log(`가짜 Discord · 가짜 봇으로 실행 중 → ${WEB}`));

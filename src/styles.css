@@ -431,6 +431,12 @@ h2 {
   margin-bottom: 4px;
 }
 
+/* 전에 받아 둔 값을 보여 주며 새 값을 기다리는 동안(inert). 금방 끝나면 깜빡이지 않도록 늦게 흐려진다. */
+.refreshable[inert] {
+  opacity: 0.6;
+  transition: opacity 0.2s 0.4s;
+}
+
 .loading {
   color: var(--ink-soft);
   padding: 40px 0;
@@ -1708,5 +1714,9 @@ textarea.input {
   * {
     animation: none !important;
     transition: none !important;
+  }
+
+  .refreshable[inert] {
+    opacity: 1;
   }
 }

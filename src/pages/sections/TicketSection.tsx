@@ -6,6 +6,7 @@ import { Switch } from "../../components/Chrome";
 import { RoleSelect } from "../../components/RoleSelect";
 import { SaveBar } from "../../components/SaveBar";
 import type { TicketButton, TicketDetail, TicketRole, TicketSettings } from "../../types";
+import { useCached } from "../../useCached";
 import { useSettingForm } from "../../useSettingForm";
 import type { SectionProps } from "../Guild";
 
@@ -13,26 +14,11 @@ import type { SectionProps } from "../Guild";
 export function TicketSection(props: SectionProps) {
   const { detail, onUnauthorized } = props;
   const path = `/api/servers/${detail.guild.id}/ticket`;
-  const [ticket, setTicket] = useState<TicketDetail | null>(null);
-  const [error, setError] = useState<ApiError | null>(null);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-    setTicket(null);
-    setError(null);
-    api
-      .get<TicketDetail>(path)
-      .then((result) => !cancelled && setTicket(result))
-      .catch((caught: ApiError) => {
-        if (cancelled) return;
-        if (caught.status === 401 || caught.status === 403) onUnauthorized(caught);
-        else setError(caught);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [path, attempt, onUnauthorized]);
+  const { data: ticket, fresh, version, error, change, retry } = useCached<TicketDetail>(path, (caught) => {
+    if (caught.status !== 401 && caught.status !== 403) return false;
+    onUnauthorized(caught);
+    return true;
+  });
 
   return (
     <>
@@ -43,7 +29,7 @@ export function TicketSection(props: SectionProps) {
       {error ? (
         <div className="notice error" role="alert">
           <p>{error.message}</p>
-          <button className="button" onClick={() => setAttempt(attempt + 1)}>
+          <button className="button" onClick={retry}>
             다시 시도
           </button>
         </div>
@@ -52,7 +38,9 @@ export function TicketSection(props: SectionProps) {
           티켓 설정을 불러오는 중…
         </div>
       ) : (
-        <TicketForm {...props} path={path} ticket={ticket} onTicket={(change) => setTicket((current) => current && change(current))} />
+        <div className="refreshable" inert={!fresh}>
+          <TicketForm key={version} {...props} path={path} ticket={ticket} onTicket={change} />
+        </div>
       )}
     </>
   );
